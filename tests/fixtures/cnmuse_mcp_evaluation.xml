@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Use only the fixed initial dataset in MCPIntegrationTests.asyncSetUp.
+     Each scenario is independent; no scan/write operations are required. -->
+<evaluation>
+  <qa_pair>
+    <question>按“甲的别名”找到已确认的艺人身份，检查他的作品。哪个番号虽然显示 Emby 已收录，仍因元数据冲突需要处理？只答番号。</question>
+    <answer>TEST-002</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>搜索“测试甲”，再查艺人详情。这位艺人的已确认身份组共有几个来源标签？只答数字。</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>查询“测试甲”的全部本地作品，再查看 TEST-001 详情。CD2 有接收记录但尚无主视频落盘确认时，服务返回的准确阶段 ID 是什么？</question>
+    <answer>awaiting_file</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>搜索“甲的别名”并检查其作品状态。哪个番号在本地快照中已入库，且没有已知冲突或补充资源待处理？只答番号。</question>
+    <answer>TEST-003</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>查询阶段汇总，再逐页检查所有需要人工处理的作品。元数据冲突作品共有几部？只答数字。</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>搜索“甲的别名”再查其规范艺人详情。不要根据相似名字推断。服务返回的规范艺人 ID 是多少？</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>查询测试甲的全部本地作品，每次只取 1 条并翻页直到结束。总共发现几个不同番号？只答数字。</question>
+    <answer>3</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>搜索测试甲并核查 TEST-002 的工作台详情。不能仅凭 Emby 标记推断完成，它所属的工作台处理组 ID 是什么？</question>
+    <answer>attention</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>查询阶段汇总，再检查 TEST-001 详情。在未记录 Emby 入库前，该片 in_emby 的整数值是多少？只答 0 或 1。</question>
+    <answer>0</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>先按测试甲找到作品，再查 TEST-001。工具是否有可报告的真实下载进度百分比？若未知只答 null，不编造数字。</question>
+    <answer>null</answer>
+  </qa_pair>
+</evaluation>

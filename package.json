@@ -1,0 +1,11 @@
+{
+  "name": "cnmuse-ui-assets",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "build:css": "tailwindcss -i ./app/static/tailwind-input.css -o ./app/static/app.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

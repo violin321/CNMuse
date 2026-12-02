@@ -1,0 +1,5 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.xchina-source-health{margin-top:1rem;padding:1rem;border-top:1px solid rgba(128,128,128,.2);font-size:12px;line-height:1.65;color:var(--apple-subtext,currentColor)}.xchina-health-title{display:flex;justify-content:space-between;gap:12px}.xchina-health-source{margin:.65rem 0}.xchina-source-health p{margin:.25rem 0;overflow-wrap:anywhere}

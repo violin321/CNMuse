@@ -1,0 +1,48 @@
+services:
+  # CNMuse 影视资产调度中心
+  cnmuse:
+    build: .
+    container_name: cnmuse
+    restart: unless-stopped
+    init: true
+    # One container / one web worker only: SQLite queue startup recovery assumes a sole owner.
+    ports:
+      # Bind to loopback by default; set CNMUSE_BIND_IP=<your-tailnet-ip> on a Tailscale host.
+      - "${CNMUSE_BIND_IP:-127.0.0.1}:8000:8000"
+    depends_on:
+      flaresolverr:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DATA_DIR=/app/data
+      - TZ=Asia/Shanghai
+      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
+      # Keep this aligned with the release shown in the CNMuse header.
+      - CNMUSE_VERSION=${CNMUSE_VERSION:-1.16.29}
+      - CNMUSE_RELEASE_CHANNEL=${CNMUSE_RELEASE_CHANNEL:-stable}
+      - CNMUSE_BUILD=${CNMUSE_BUILD:-compose}
+      - CNMUSE_USERNAME=${CNMUSE_USERNAME:?Set CNMUSE_USERNAME in .env}
+      - CNMUSE_PASSWORD=${CNMUSE_PASSWORD:?Set CNMUSE_PASSWORD in .env}
+      - CNMUSE_WEBHOOK_TOKEN=${CNMUSE_WEBHOOK_TOKEN:-}
+      - CNMUSE_COOKIE_SECURE=${CNMUSE_COOKIE_SECURE:-false}
+      - CNMUSE_TRUST_PROXY_HEADERS=${CNMUSE_TRUST_PROXY_HEADERS:-false}
+
+  # Private companion browser service. No host port, credentials, or CNMuse data mount.
+  flaresolverr:
+    image: flaresolverr/flaresolverr:v3.5.2
+    restart: unless-stopped
+    init: true
+    environment:
+      - LOG_LEVEL=warn
+      - TZ=Asia/Shanghai
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8191/', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    shm_size: "512m"
+    mem_limit: "1g"
+    security_opt:
+      - no-new-privileges:true

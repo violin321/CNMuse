@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venv-mcp/
+env/
+venv/
+*.log
+.DS_Store
+
+# Deployment secrets and runtime database
+.env
+data/
+node_modules/
+
+# Shareable release bundles and local/private configuration
+.env.*
+!.env.example
+dist/
+backups/
+releases/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+
+# Local MCP connection credentials; only the empty example is shareable.
+.mcp.env
+.mcp.env.*
+!.mcp.env.example
+
+# Local diagnostics, media acceptance, browser sessions and test caches
+/output/
+/.playwright-cli/
+/.pytest_cache/

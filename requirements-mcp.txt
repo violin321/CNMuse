@@ -1,0 +1,5 @@
+# Optional desktop MCP adapter; the Web service does not need these packages.
+# Use the maintained SDK 1.x API explicitly, rather than resolving across majors.
+mcp==1.30.0
+httpx>=0.28.1,<1
+python-dotenv>=1.0,<2

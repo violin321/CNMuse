@@ -1,0 +1,1604 @@
+{
+  "provenance": "NGi 26.5.5 isolated TX4 native first-attempt URL experiment 2026-11-11, synthetic media only",
+  "metadata": {
+    "data": {
+      "initial": [
+        {
+          "cid": null,
+          "execution": {
+            "sources": [
+              {
+                "events": [
+                  {
+                    "attempt": 1,
+                    "phase": "waiting"
+                  },
+                  {
+                    "attempt": 1,
+                    "phase": "started"
+                  },
+                  {
+                    "attempt": 1,
+                    "phase": "succeeded"
+                  }
+                ],
+                "source": "Madouqu",
+                "terminal": {
+                  "status": "fetched"
+                }
+              }
+            ],
+            "version": "coordinator-retry-execution-v1"
+          },
+          "identity": "469e1c5b3004a10d3016e23099807b32678043899a7e77a79c8fe4e035f38544",
+          "outcome": {
+            "captured": {
+              "fields": {
+                "Actors": "柚子猫",
+                "Cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+                "Number": "TX4",
+                "Release": "2022-06-29",
+                "Source": "Madouqu",
+                "Studio": "糖心VLOG",
+                "Title": "麻衣學姐的表白",
+                "Website": "https://madouqu.com/video/tx4/",
+                "Year": "2022"
+              },
+              "result": {
+                "extra_metadata": {
+                  "cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+                  "user_rating": "",
+                  "user_rating_version": "native-user-rating-f32-v1",
+                  "website": "https://madouqu.com/video/tx4/"
+                },
+                "image_metadata": {
+                  "amazon": {
+                    "actors": [
+                      "柚子猫"
+                    ],
+                    "director": null,
+                    "original_actors": null,
+                    "original_title": null,
+                    "title": "麻衣學姐的表白"
+                  },
+                  "movie": {
+                    "actors": [
+                      "柚子猫"
+                    ],
+                    "dmm_cid": null,
+                    "number": "TX4",
+                    "publish_number": null
+                  },
+                  "original_cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+                  "original_poster": null,
+                  "provider_fields": {
+                    "Actors": "柚子猫",
+                    "Cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+                    "Number": "TX4",
+                    "Release": "2022-06-29",
+                    "Source": "Madouqu",
+                    "Studio": "糖心VLOG",
+                    "Title": "麻衣學姐的表白",
+                    "Website": "https://madouqu.com/video/tx4/",
+                    "Year": "2022"
+                  },
+                  "provider_posters": [],
+                  "sidecars": {
+                    "extra_fanart": null,
+                    "trailer": null,
+                    "version": "provider-sidecar-metadata-v1"
+                  },
+                  "source_provenance": {
+                    "detail_html_fetched": true,
+                    "selection": "selected_detail",
+                    "website_is_metadata": true
+                  },
+                  "version": "provider-image-metadata-v1"
+                },
+                "metadata": {
+                  "actors": [
+                    "柚子猫"
+                  ],
+                  "category": "",
+                  "director": "",
+                  "number": "TX4",
+                  "originaltitle": "",
+                  "publish_number": "",
+                  "publisher": "",
+                  "release": "2022-06-29",
+                  "runtime": "",
+                  "serial_number": "",
+                  "series": "",
+                  "series_name": "",
+                  "studio": "糖心VLOG",
+                  "title": "麻衣學姐的表白",
+                  "year": "2022"
+                },
+                "provider": "Madouqu",
+                "source_url": "https://madouqu.com/video/tx4/",
+                "warnings": [
+                  "本次读取 Madouqu 详情；请核对影片信息后应用。"
+                ]
+              },
+              "source": "Madouqu",
+              "worker": {
+                "fields": {
+                  "Actors": "柚子猫",
+                  "Cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+                  "Number": "TX4",
+                  "Release": "2022-06-29",
+                  "Source": "Madouqu",
+                  "Studio": "糖心VLOG",
+                  "Title": "麻衣學姐的表白",
+                  "Website": "https://madouqu.com/video/tx4/",
+                  "Year": "2022"
+                },
+                "mapping": {
+                  "file": true,
+                  "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+                },
+                "queries": [
+                  {
+                    "actor": "柚子猫",
+                    "variants": null
+                  }
+                ],
+                "version": "coordinator-worker-observation-v1"
+              }
+            },
+            "status": "fetched"
+          },
+          "phase": "initial",
+          "slot": 0,
+          "url": "https://madouqu.com/video/tx4/",
+          "version": "coordinator-automatic-stage-v1"
+        }
+      ],
+      "merged": {
+        "field_sources": {
+          "Actors": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Cover": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Number": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Release": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Source": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Studio": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Title": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Website": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          },
+          "Year": {
+            "label": "Madouqu",
+            "provider": "Madouqu"
+          }
+        },
+        "fields": {
+          "Actors": "柚子猫",
+          "Cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "Number": "TX4",
+          "Release": "2022-06-29",
+          "Source": "Madouqu",
+          "Studio": "糖心VLOG",
+          "Title": "麻衣學姐的表白",
+          "Website": "https://madouqu.com/video/tx4/",
+          "Year": "2022"
+        },
+        "original_data": {
+          "Madouqu": {
+            "Actors": "柚子猫",
+            "Cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+            "Number": "TX4",
+            "Release": "2022-06-29",
+            "Source": "Madouqu",
+            "Studio": "糖心VLOG",
+            "Title": "麻衣學姐的表白",
+            "Website": "https://madouqu.com/video/tx4/",
+            "Year": "2022"
+          }
+        }
+      },
+      "nativeRating": {
+        "raw": "",
+        "version": "native-user-rating-f32-v1"
+      },
+      "plan": {
+        "input": {
+          "category": "cn",
+          "detail_url": "https://madouqu.com/video/tx4/",
+          "initial_dmm_cid": null,
+          "number": "TX-4"
+        },
+        "selection_signature": "9e7dbae5a0c7b84099d0869eae787ca83053766f93a57b3a1aaf7d92c7629d2e",
+        "slots": [
+          {
+            "binding": {
+              "category": "cn",
+              "include_male_actors": false,
+              "number": "TX-4",
+              "order": [
+                "Madouqu"
+              ],
+              "policy_signature": "517231e33109974c297421d00d2578ceec4055fa8f09b43f875aeb92541664a9",
+              "priorities": {
+                "by_fields": {},
+                "cn": [
+                  "Madouqu"
+                ],
+                "ea": [
+                  "Madouqu"
+                ],
+                "ignore_fields": {},
+                "jav_amateur": [
+                  "Madouqu"
+                ],
+                "jav_censored": [
+                  "Madouqu"
+                ],
+                "jav_fc2": [
+                  "Madouqu"
+                ],
+                "jav_uncensored": [
+                  "Madouqu"
+                ]
+              },
+              "requests": [
+                {
+                  "source": "Madouqu",
+                  "url": "https://madouqu.com/video/tx4/"
+                }
+              ],
+              "retry": {
+                "sources": [
+                  {
+                    "cooldown_seconds": "0",
+                    "retries": 0,
+                    "source": "Madouqu"
+                  }
+                ],
+                "timeout_seconds": "30",
+                "version": "coordinator-retry-plan-v1"
+              },
+              "signatures": {
+                "Madouqu": "aaa3911266b7b60e7d786c2a204c6cb7d4f6328c041b68ad0ddc88f486c61c90"
+              },
+              "worker": {
+                "mapping": {
+                  "file": true,
+                  "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+                },
+                "strict_mode": true,
+                "version": "coordinator-worker-plan-v1"
+              }
+            },
+            "slot": 0,
+            "source_signature": "aaa3911266b7b60e7d786c2a204c6cb7d4f6328c041b68ad0ddc88f486c61c90"
+          }
+        ],
+        "version": "coordinator-automatic-plan-v1"
+      },
+      "recovery": null,
+      "review": {
+        "field_owners": {
+          "Actors": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Cover": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Number": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Release": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Source": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Studio": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Title": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Website": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Year": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          }
+        },
+        "presentation": {
+          "extra_metadata": {
+            "cover": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+            "user_rating": "",
+            "user_rating_version": "native-user-rating-f32-v1",
+            "website": "https://madouqu.com/video/tx4/"
+          },
+          "images": {
+            "cover": {
+              "origin": {
+                "label": "Madouqu",
+                "provider": "Madouqu"
+              },
+              "value": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+            },
+            "extra_fanart": null,
+            "metadata": {
+              "actors": [
+                "柚子猫"
+              ],
+              "director": null,
+              "original_actors": null,
+              "original_title": null,
+              "title": "麻衣學姐的表白"
+            },
+            "movie": {
+              "actors": [
+                "柚子猫"
+              ],
+              "dmm_cid": null,
+              "number": "TX4",
+              "publish_number": null
+            },
+            "poster": null,
+            "provider_posters": [],
+            "trailer": null
+          },
+          "metadata": {
+            "actors": [
+              "柚子猫"
+            ],
+            "category": "",
+            "director": "",
+            "number": "TX4",
+            "originaltitle": "麻衣學姐的表白",
+            "publish_number": "",
+            "publisher": "",
+            "release": "2022-06-29",
+            "runtime": "",
+            "serial_number": "",
+            "series": "",
+            "series_name": "",
+            "studio": "糖心VLOG",
+            "title": "麻衣學姐的表白",
+            "year": "2022"
+          },
+          "version": "coordinator-review-v2",
+          "warnings": [
+            "Madouqu：本次读取 Madouqu 详情；请核对影片信息后应用。"
+          ],
+          "worker": {
+            "mapping": {
+              "file": true,
+              "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+            },
+            "required_fields": [
+              "Number",
+              "Title"
+            ],
+            "strict_mode": true,
+            "titles": [
+              {
+                "label": "Madouqu",
+                "merged_input": "麻衣學姐的表白",
+                "raw": "麻衣學姐的表白",
+                "sanitized": "麻衣學姐的表白",
+                "source": "Madouqu"
+              }
+            ],
+            "version": "coordinator-worker-review-v1"
+          }
+        },
+        "provider_poster_owners": [],
+        "stages": [
+          {
+            "phase": "initial",
+            "retry": {
+              "sources": [
+                {
+                  "attempts": 1,
+                  "label": "Madouqu",
+                  "maximum_attempts": 1,
+                  "source": "Madouqu",
+                  "status": "fetched"
+                }
+              ],
+              "version": "coordinator-retry-review-v1"
+            },
+            "slot": 0
+          }
+        ],
+        "version": "coordinator-automatic-review-v2",
+        "winning_slots": {
+          "Madouqu": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          }
+        }
+      },
+      "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4",
+      "version": "coordinator-automatic-evidence-v2"
+    },
+    "kind": "automatic",
+    "receipt": {
+      "expires_in_seconds": 598,
+      "id": "automatic-metadata-18e70300afb6b770-3",
+      "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4"
+    }
+  },
+  "plan": {
+    "actions": [
+      {
+        "kind": "copy",
+        "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+        "target": "/stage/native-first/output/柚子猫/TX4/TX4.mp4"
+      },
+      {
+        "kind": "write_nfo",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+      }
+    ],
+    "assets": [
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "poster",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "cover",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "poster_height",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "thumb",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "fanart",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      }
+    ],
+    "automatic_metadata": {
+      "field_owners": {
+        "Actors": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Cover": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Number": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Release": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Source": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Studio": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Title": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Website": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Year": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "fingerprint": "25c98bda607a08eaad826a0c9a19789ab48a827d17ce3d867037188b6be47a1e",
+      "kind": "automatic",
+      "nativeRating": {
+        "raw": "",
+        "version": "native-user-rating-f32-v1"
+      },
+      "native_rating_mode": "native-user-rating-f32-v1",
+      "provider_poster_owners": [],
+      "receipt_id": "automatic-metadata-18e70300afb6b770-3",
+      "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4",
+      "stages": [
+        {
+          "phase": "initial",
+          "retry": {
+            "sources": [
+              {
+                "attempts": 1,
+                "label": "Madouqu",
+                "maximum_attempts": 1,
+                "source": "Madouqu",
+                "status": "fetched"
+              }
+            ],
+            "version": "coordinator-retry-review-v1"
+          },
+          "slot": 0
+        }
+      ],
+      "version": "organize-automatic-metadata-v2",
+      "winning_slots": {
+        "Madouqu": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "worker": {
+        "mapping": {
+          "file": true,
+          "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+        },
+        "required_fields": [
+          "Number",
+          "Title"
+        ],
+        "strict_mode": true,
+        "titles": [
+          {
+            "label": "Madouqu",
+            "merged_input": "麻衣學姐的表白",
+            "raw": "麻衣學姐的表白",
+            "sanitized": "麻衣學姐的表白",
+            "source": "Madouqu"
+          }
+        ],
+        "version": "coordinator-worker-review-v1"
+      }
+    },
+    "batch_scan": null,
+    "expires_in_seconds": 600,
+    "filename_parse": null,
+    "media_probe": null,
+    "mode": 1,
+    "native_nfo_variants": {
+      "[\"/stage/native-first/metadata/柚子猫/TX4/poster.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/thumb.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/fanart.jpg\"]": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n"
+    },
+    "nfo": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo",
+    "nfo_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n",
+    "plan_id": "18e70300bdda2f3c-0",
+    "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+    "subtitle_scan": null,
+    "subtitles": [],
+    "video": "/stage/native-first/output/柚子猫/TX4/TX4.mp4",
+    "warnings": [
+      "整理视频、NFO及已批准的主图候选；计划不请求图片，执行时选择来源并一次提交输出。",
+      "图片保持来源扩展名：无裁剪和水印时原样复制；裁剪或叠加水印时按目标格式编码。PNG/WebP保留支持的透明通道，JPEG不自动合成白底。",
+      "高清站点补查、剧照和预告片本次不执行；仅使用列出的候选来源。"
+    ]
+  },
+  "queued": {
+    "actions": [
+      {
+        "kind": "copy",
+        "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+        "target": "/stage/native-first/output/柚子猫/TX4/TX4.mp4"
+      },
+      {
+        "kind": "write_nfo",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+      }
+    ],
+    "assets": [
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "poster",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "cover",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "poster_height",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "thumb",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "fanart",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      }
+    ],
+    "attempt": 1,
+    "automatic_metadata": {
+      "field_owners": {
+        "Actors": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Cover": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Number": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Release": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Source": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Studio": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Title": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Website": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Year": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "fingerprint": "25c98bda607a08eaad826a0c9a19789ab48a827d17ce3d867037188b6be47a1e",
+      "kind": "automatic",
+      "nativeRating": {
+        "raw": "",
+        "version": "native-user-rating-f32-v1"
+      },
+      "native_rating_mode": "native-user-rating-f32-v1",
+      "provider_poster_owners": [],
+      "receipt_id": "automatic-metadata-18e70300afb6b770-3",
+      "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4",
+      "stages": [
+        {
+          "phase": "initial",
+          "retry": {
+            "sources": [
+              {
+                "attempts": 1,
+                "label": "Madouqu",
+                "maximum_attempts": 1,
+                "source": "Madouqu",
+                "status": "fetched"
+              }
+            ],
+            "version": "coordinator-retry-review-v1"
+          },
+          "slot": 0
+        }
+      ],
+      "version": "organize-automatic-metadata-v2",
+      "winning_slots": {
+        "Madouqu": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "worker": {
+        "mapping": {
+          "file": true,
+          "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+        },
+        "required_fields": [
+          "Number",
+          "Title"
+        ],
+        "strict_mode": true,
+        "titles": [
+          {
+            "label": "Madouqu",
+            "merged_input": "麻衣學姐的表白",
+            "raw": "麻衣學姐的表白",
+            "sanitized": "麻衣學姐的表白",
+            "source": "Madouqu"
+          }
+        ],
+        "version": "coordinator-worker-review-v1"
+      }
+    },
+    "batch_scan": null,
+    "created_at": 1794406278281,
+    "error": null,
+    "events": [
+      {
+        "at": 1794406278281,
+        "message": "已加入本地整理队列"
+      }
+    ],
+    "filename_parse": null,
+    "id": "job-18e70300bfaf66e4-0",
+    "media_probe": null,
+    "mode": 1,
+    "native_nfo_variants": {
+      "[\"/stage/native-first/metadata/柚子猫/TX4/poster.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/thumb.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/fanart.jpg\"]": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n"
+    },
+    "nfo": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo",
+    "nfo_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n",
+    "operation_id": null,
+    "parent_id": null,
+    "result": null,
+    "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+    "stage": "等待执行",
+    "status": "queued",
+    "subtitle_scan": null,
+    "subtitles": [],
+    "updated_at": 1794406278281,
+    "video": "/stage/native-first/output/柚子猫/TX4/TX4.mp4",
+    "warnings": [
+      "整理视频、NFO及已批准的主图候选；计划不请求图片，执行时选择来源并一次提交输出。",
+      "图片保持来源扩展名：无裁剪和水印时原样复制；裁剪或叠加水印时按目标格式编码。PNG/WebP保留支持的透明通道，JPEG不自动合成白底。",
+      "高清站点补查、剧照和预告片本次不执行；仅使用列出的候选来源。"
+    ]
+  },
+  "succeeded": {
+    "actions": [
+      {
+        "kind": "copy",
+        "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+        "target": "/stage/native-first/output/柚子猫/TX4/TX4.mp4"
+      },
+      {
+        "kind": "write_nfo",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+      },
+      {
+        "kind": "download_image",
+        "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+      }
+    ],
+    "assets": [
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "poster",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "cover",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "poster_height",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "thumb",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      },
+      {
+        "action": "download",
+        "aspect": "Full",
+        "crop": "None",
+        "kind": "fanart",
+        "native_selection": {
+          "base_target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+          "candidates": [
+            {
+              "crop": "None",
+              "face_model": null,
+              "operation": "copy",
+              "role": "direct",
+              "source": {
+                "type": "http",
+                "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+              },
+              "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+            }
+          ],
+          "crop_rule": "None",
+          "independent_crop": false,
+          "low_res": false,
+          "policy": "direct",
+          "version": "original-native-selection-v1"
+        },
+        "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+        "transform_version": "original-native-selection-v1",
+        "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+        "watermarks": []
+      }
+    ],
+    "attempt": 1,
+    "automatic_metadata": {
+      "field_owners": {
+        "Actors": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Cover": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Number": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Release": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Source": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Studio": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Title": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Website": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        },
+        "Year": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "fingerprint": "25c98bda607a08eaad826a0c9a19789ab48a827d17ce3d867037188b6be47a1e",
+      "kind": "automatic",
+      "nativeRating": {
+        "raw": "",
+        "version": "native-user-rating-f32-v1"
+      },
+      "native_rating_mode": "native-user-rating-f32-v1",
+      "provider_poster_owners": [],
+      "receipt_id": "automatic-metadata-18e70300afb6b770-3",
+      "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4",
+      "stages": [
+        {
+          "phase": "initial",
+          "retry": {
+            "sources": [
+              {
+                "attempts": 1,
+                "label": "Madouqu",
+                "maximum_attempts": 1,
+                "source": "Madouqu",
+                "status": "fetched"
+              }
+            ],
+            "version": "coordinator-retry-review-v1"
+          },
+          "slot": 0
+        }
+      ],
+      "version": "organize-automatic-metadata-v2",
+      "winning_slots": {
+        "Madouqu": {
+          "kind": "slot",
+          "phase": "initial",
+          "slot": 0,
+          "version": "coordinator-automatic-owner-v1"
+        }
+      },
+      "worker": {
+        "mapping": {
+          "file": true,
+          "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+        },
+        "required_fields": [
+          "Number",
+          "Title"
+        ],
+        "strict_mode": true,
+        "titles": [
+          {
+            "label": "Madouqu",
+            "merged_input": "麻衣學姐的表白",
+            "raw": "麻衣學姐的表白",
+            "sanitized": "麻衣學姐的表白",
+            "source": "Madouqu"
+          }
+        ],
+        "version": "coordinator-worker-review-v1"
+      }
+    },
+    "batch_scan": null,
+    "created_at": 1794406278281,
+    "error": null,
+    "events": [
+      {
+        "at": 1794406278281,
+        "message": "已加入本地整理队列"
+      },
+      {
+        "at": 1794406278293,
+        "message": "后台执行开始；进行中的文件操作不会被队列暂停中止"
+      },
+      {
+        "at": 1794406279877,
+        "message": "视频与 NFO 整理完成"
+      }
+    ],
+    "filename_parse": null,
+    "id": "job-18e70300bfaf66e4-0",
+    "media_probe": null,
+    "mode": 1,
+    "native_nfo_variants": {
+      "[\"/stage/native-first/metadata/柚子猫/TX4/poster.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/thumb.jpg\",\"/stage/native-first/metadata/柚子猫/TX4/fanart.jpg\"]": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n"
+    },
+    "nfo": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo",
+    "nfo_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n",
+    "operation_id": "run-job-18e70300c06a2c79-2",
+    "parent_id": null,
+    "result": {
+      "actions": [
+        {
+          "kind": "copy",
+          "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+          "target": "/stage/native-first/output/柚子猫/TX4/TX4.mp4"
+        },
+        {
+          "kind": "write_nfo",
+          "target": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo"
+        },
+        {
+          "kind": "download_image",
+          "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+        },
+        {
+          "kind": "download_image",
+          "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+        },
+        {
+          "kind": "download_image",
+          "source": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+        }
+      ],
+      "assets": [
+        {
+          "action": "download",
+          "aspect": "Full",
+          "bytes": 234931,
+          "crop": "None",
+          "height": 720,
+          "kind": "poster",
+          "native_selection": {
+            "base_target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+            "candidates": [
+              {
+                "crop": "None",
+                "face_model": null,
+                "operation": "copy",
+                "role": "cover",
+                "source": {
+                  "type": "http",
+                  "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+                },
+                "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg"
+              }
+            ],
+            "crop_rule": "None",
+            "independent_crop": false,
+            "low_res": false,
+            "policy": "poster_height",
+            "version": "original-native-selection-v1"
+          },
+          "selection_result": {
+            "index": 0,
+            "observations": [
+              {
+                "error": null,
+                "height": 720,
+                "index": 0,
+                "source_sha256": "007ab168e5a5c9db4a6d192658401e6cf982ef261a88fe7c1086e1247582f438",
+                "width": 1280
+              }
+            ],
+            "reason": "cover_without_independent"
+          },
+          "source_height": 720,
+          "source_width": 1280,
+          "target": "/stage/native-first/metadata/柚子猫/TX4/poster.jpg",
+          "transform_version": "original-native-selection-v1",
+          "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "watermark_positions": [],
+          "watermarks": [],
+          "width": 1280
+        },
+        {
+          "action": "download",
+          "aspect": "Full",
+          "bytes": 234931,
+          "crop": "None",
+          "height": 720,
+          "kind": "thumb",
+          "native_selection": {
+            "base_target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+            "candidates": [
+              {
+                "crop": "None",
+                "face_model": null,
+                "operation": "copy",
+                "role": "direct",
+                "source": {
+                  "type": "http",
+                  "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+                },
+                "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg"
+              }
+            ],
+            "crop_rule": "None",
+            "independent_crop": false,
+            "low_res": false,
+            "policy": "direct",
+            "version": "original-native-selection-v1"
+          },
+          "selection_result": {
+            "index": 0,
+            "observations": [
+              {
+                "error": null,
+                "height": 720,
+                "index": 0,
+                "source_sha256": "007ab168e5a5c9db4a6d192658401e6cf982ef261a88fe7c1086e1247582f438",
+                "width": 1280
+              }
+            ],
+            "reason": "direct"
+          },
+          "source_height": 720,
+          "source_width": 1280,
+          "target": "/stage/native-first/metadata/柚子猫/TX4/thumb.jpg",
+          "transform_version": "original-native-selection-v1",
+          "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "watermark_positions": [],
+          "watermarks": [],
+          "width": 1280
+        },
+        {
+          "action": "download",
+          "aspect": "Full",
+          "bytes": 234931,
+          "crop": "None",
+          "height": 720,
+          "kind": "fanart",
+          "native_selection": {
+            "base_target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+            "candidates": [
+              {
+                "crop": "None",
+                "face_model": null,
+                "operation": "copy",
+                "role": "direct",
+                "source": {
+                  "type": "http",
+                  "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg"
+                },
+                "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg"
+              }
+            ],
+            "crop_rule": "None",
+            "independent_crop": false,
+            "low_res": false,
+            "policy": "direct",
+            "version": "original-native-selection-v1"
+          },
+          "selection_result": {
+            "index": 0,
+            "observations": [
+              {
+                "error": null,
+                "height": 720,
+                "index": 0,
+                "source_sha256": "007ab168e5a5c9db4a6d192658401e6cf982ef261a88fe7c1086e1247582f438",
+                "width": 1280
+              }
+            ],
+            "reason": "direct"
+          },
+          "source_height": 720,
+          "source_width": 1280,
+          "target": "/stage/native-first/metadata/柚子猫/TX4/fanart.jpg",
+          "transform_version": "original-native-selection-v1",
+          "url": "https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg",
+          "watermark_positions": [],
+          "watermarks": [],
+          "width": 1280
+        }
+      ],
+      "automatic_metadata": {
+        "field_owners": {
+          "Actors": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Cover": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Number": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Release": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Source": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Studio": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Title": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Website": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          },
+          "Year": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          }
+        },
+        "fingerprint": "25c98bda607a08eaad826a0c9a19789ab48a827d17ce3d867037188b6be47a1e",
+        "kind": "automatic",
+        "nativeRating": {
+          "raw": "",
+          "version": "native-user-rating-f32-v1"
+        },
+        "native_rating_mode": "native-user-rating-f32-v1",
+        "provider_poster_owners": [],
+        "receipt_id": "automatic-metadata-18e70300afb6b770-3",
+        "sha256": "248328571e9ebbf2d42705c8b519565bd5a2e7522727baaa0341b9f5f9f40ef4",
+        "stages": [
+          {
+            "phase": "initial",
+            "retry": {
+              "sources": [
+                {
+                  "attempts": 1,
+                  "label": "Madouqu",
+                  "maximum_attempts": 1,
+                  "source": "Madouqu",
+                  "status": "fetched"
+                }
+              ],
+              "version": "coordinator-retry-review-v1"
+            },
+            "slot": 0
+          }
+        ],
+        "version": "organize-automatic-metadata-v2",
+        "winning_slots": {
+          "Madouqu": {
+            "kind": "slot",
+            "phase": "initial",
+            "slot": 0,
+            "version": "coordinator-automatic-owner-v1"
+          }
+        },
+        "worker": {
+          "mapping": {
+            "file": true,
+            "sha256": "018a64965161aabf203071fe23fd85271f3b9cf84efc5c1dca21fb8046583220"
+          },
+          "required_fields": [
+            "Number",
+            "Title"
+          ],
+          "strict_mode": true,
+          "titles": [
+            {
+              "label": "Madouqu",
+              "merged_input": "麻衣學姐的表白",
+              "raw": "麻衣學姐的表白",
+              "sanitized": "麻衣學姐的表白",
+              "source": "Madouqu"
+            }
+          ],
+          "version": "coordinator-worker-review-v1"
+        }
+      },
+      "batch_scan": null,
+      "filename_parse": null,
+      "media_probe": null,
+      "mode": 1,
+      "nfo": "/stage/native-first/metadata/柚子猫/TX4/TX4.nfo",
+      "nfo_preview": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<movie>\n  <title>TX4 麻衣學姐的表白</title>\n  <originaltitle>麻衣學姐的表白</originaltitle>\n  <sorttitle>TX4 麻衣學姐的表白</sorttitle>\n  <tagline>发行日期: 2022-06-29</tagline>\n  <studio>糖心VLOG</studio>\n  <year>2022</year>\n  <poster>poster.jpg</poster>\n  <thumb>thumb.jpg</thumb>\n  <fanart>fanart.jpg</fanart>\n  <premiered>2022-06-29</premiered>\n  <releasedate>2022-06-29</releasedate>\n  <release>2022-06-29</release>\n  <cover>https://madouqu.com/wp-content/uploads/2022/06/1656507444-641cb48c0cbb1fc.jpg</cover>\n  <website>https://madouqu.com/video/tx4/</website>\n  <actor><name>柚子猫</name><type>Actor</type></actor>\n  <tag>柚子猫</tag>\n  <tag>片商: 糖心VLOG</tag>\n  <num>TX4</num>\n  <rating></rating>\n  <criticrating></criticrating>\n  <ratings>\n    <rating name=\"javdb\" max=\"5\" default=\"true\">\n      <value></value>\n    </rating>\n  </ratings>\n</movie>\n",
+      "operation_id": "run-job-18e70300c06a2c79-2",
+      "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+      "status": "completed",
+      "subtitle_scan": null,
+      "subtitles": [],
+      "video": "/stage/native-first/output/柚子猫/TX4/TX4.mp4",
+      "warnings": [
+        "整理视频、NFO及已批准的主图候选；计划不请求图片，执行时选择来源并一次提交输出。",
+        "图片保持来源扩展名：无裁剪和水印时原样复制；裁剪或叠加水印时按目标格式编码。PNG/WebP保留支持的透明通道，JPEG不自动合成白底。",
+        "高清站点补查、剧照和预告片本次不执行；仅使用列出的候选来源。"
+      ]
+    },
+    "source": "/stage/input/madouni/native-first/柚子猫/[tx4] 麻衣學姐的表白/[tx4] 麻衣學姐的表白.mp4",
+    "stage": "整理完成",
+    "status": "succeeded",
+    "subtitle_scan": null,
+    "subtitles": [],
+    "updated_at": 1794406279877,
+    "video": "/stage/native-first/output/柚子猫/TX4/TX4.mp4",
+    "warnings": [
+      "整理视频、NFO及已批准的主图候选；计划不请求图片，执行时选择来源并一次提交输出。",
+      "图片保持来源扩展名：无裁剪和水印时原样复制；裁剪或叠加水印时按目标格式编码。PNG/WebP保留支持的透明通道，JPEG不自动合成白底。",
+      "高清站点补查、剧照和预告片本次不执行；仅使用列出的候选来源。"
+    ]
+  }
+}

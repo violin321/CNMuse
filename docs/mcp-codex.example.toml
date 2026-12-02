@@ -1,0 +1,5 @@
+[mcp_servers.cnmuse]
+command = "/absolute/path/to/CNMuse/.venv-mcp/bin/python"
+args = ["/absolute/path/to/CNMuse/cnmuse_mcp.py", "--env-file", "/absolute/path/to/CNMuse/.mcp.env"]
+startup_timeout_sec = 30
+tool_timeout_sec = 60

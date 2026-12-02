@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111114">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>登录 CNMuse</title>
+  <link rel="stylesheet" href="/static/login.css?v={{ASSET_VERSION}}">
+</head>
+<body>
+  <main class="page">
+    <aside class="brand-panel" aria-label="CNMuse 影视资产中心">
+      <div class="brand"><img src="/favicon.svg" alt=""><span>CNMuse</span></div>
+      <div class="brand-message">
+        <span class="brand-kicker">Private media workspace</span>
+        <h2>让订阅、转存与入库，<br>沿着一条清晰链路运行。</h2>
+        <p>集中管理艺人订阅、CloudDrive2 转存、MDC-NG 刮削协同与 Emby 入库状态。</p>
+      </div>
+      <div class="brand-footer">订阅追踪 <span>·</span> 规范转存 <span>·</span> 媒体入库</div>
+    </aside>
+
+    <section class="form-panel" aria-labelledby="login-heading">
+      <div class="form-content">
+        <a class="mobile-brand" href="/login"><img src="/favicon.svg" alt=""><span>CNMuse</span></a>
+        <h1 id="login-heading">登录控制台</h1>
+        <p class="description">使用 CNMuse 管理账号继续。</p>
+        <p id="login-success" class="error" role="status">登录信息已更新，请使用新账号重新登录。</p>
+        <p id="login-error" class="error" role="alert">用户名或密码不正确，请检查后重试。</p>
+
+        <form id="login-form" method="post" action="/login">
+          <input id="next-path" type="hidden" name="next" value="/">
+          <input type="hidden" name="csrf_token" value="{{LOGIN_CSRF_TOKEN}}">
+          <label class="field">
+            <span>用户名</span>
+            <span class="input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path stroke-linecap="round" d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+              <input name="username" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入用户名" autofocus>
+            </span>
+          </label>
+          <div class="field">
+            <label for="login-password">密码</label>
+            <div class="input-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path stroke-linecap="round" d="M12 14v3"/></svg>
+              <input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="输入密码">
+              <button id="password-toggle" class="password-toggle" type="button" aria-label="显示密码" aria-controls="login-password">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <button id="submit-button" class="submit" type="submit">登录</button>
+        </form>
+        <p class="security-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3 5 6v5c0 4.8 2.9 8 7 10 4.1-2 7-5.2 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg><span>登录状态仅保存在当前浏览器的安全会话中，账号密码不会写入页面或本地存储。</span></p>
+      </div>
+    </section>
+  </main>
+  <script defer src="/static/login.js?v={{ASSET_VERSION}}"></script>
+</body>
+</html>

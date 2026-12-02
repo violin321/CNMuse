@@ -1,0 +1,18 @@
+module.exports = {
+  darkMode: 'class',
+  content: ['./app/templates/*.html', './app/static/app.js'],
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'SF Pro Display', 'system-ui', 'sans-serif'],
+        mono: ['SF Mono', 'ui-monospace', 'monospace'],
+      },
+      colors: {
+        apple: {
+          red: '#ff2d55', blue: '#007aff', green: '#34c759',
+          amber: '#ff9500', yellow: '#ffcc00', gray: '#8e8e93',
+        },
+      },
+    },
+  },
+};

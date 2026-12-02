@@ -1,0 +1,4 @@
+interface:
+  display_name: "CNMuse 对话助手"
+  short_description: "查询 CNMuse 艺人订阅、作品流转、待审核事项与扫描任务状态"
+  default_prompt: "使用 $cnmuse 查询当前待处理作品，说明各阶段证据与下一步。"
