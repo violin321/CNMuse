@@ -299,6 +299,7 @@
           if (action === 'jobs') { currentTab.value = 'logs'; fetchJobs(); fetchLogs(); return; }
           if (action === 'replace-resource') return openResourceReplacement(video);
           if (action === 'shared') return openSharedResource(video);
+          if (action === 'group-review') return openSharedResource(video, 'group');
           if (action === 'magnet') return openVideoMagnetEditor(video);
           if (action === 'status') return openVideoStatusEditor(video);
           if (action === 'settings') { currentTab.value = 'settings'; return; }
@@ -1503,6 +1504,8 @@
         });
         const sharedResourceReview = reactive({
           show: false,
+          mode: 'current',
+          groupSelected: 0,
           loading: false,
           refreshing_source: '',
           saving: false,
@@ -3842,6 +3845,7 @@
         let sharedResourceFocus = null;
         const closeSharedResource = () => {
           if (sharedResourceReview.saving) return;
+          if (sharedResourceReview.mode === 'group') workbenchRevision.value++;
           sharedResourceRequest++;
           sharedResourceReview.show = false;
           sharedResourceReview.loading = false;
@@ -3864,11 +3868,13 @@
           } else if (event.key === 'Tab') trapResourceDialogFocus(event);
         };
 
-        const openSharedResource = async (video) => {
+        const openSharedResource = async (video, mode = 'current') => {
           if (sharedResourceReview.saving) return;
           const request = ++sharedResourceRequest;
           if (!sharedResourceReview.show) sharedResourceFocus = document.activeElement;
           sharedResourceReview.show = true;
+          sharedResourceReview.mode = mode;
+          sharedResourceReview.groupSelected = 0;
           sharedResourceReview.loading = true;
           sharedResourceReview.refreshing_source = '';
           sharedResourceReview.code = video.code;
@@ -3911,6 +3917,8 @@
           const sourceKey = sharedSourceKey(source);
           const currentSource = sharedRefreshSources.value.find(item => sharedSourceKey(item) === sourceKey);
           if (!currentSource) return;
+          if (sharedResourceReview.groupSelected && !confirm('重新读取暂存文件将清除尚未保存的选择，继续读取？')) return;
+          sharedResourceReview.groupSelected = 0;
           const sourceCode = currentSource.code;
           const resourceId = currentSource.resource_id ?? 0;
           const targetCode = sharedResourceReview.code;
@@ -5635,6 +5643,7 @@
       }
     });
     if (typeof window !== 'undefined' && window.CNMuseWorkbench) app.component('intake-workbench', window.CNMuseWorkbench);
+    if (typeof window !== 'undefined' && window.CNMuseGroupReview) app.component('group-review', window.CNMuseGroupReview);
     console.log('MOUNTING APP...');
     app.mount('#app');
     console.log('MOUNT SUCCESSFUL!');

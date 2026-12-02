@@ -19,7 +19,7 @@ services:
       - TZ=Asia/Shanghai
       - FLARESOLVERR_URL=http://flaresolverr:8191/v1
       # Keep this aligned with the release shown in the CNMuse header.
-      - CNMUSE_VERSION=${CNMUSE_VERSION:-1.16.29}
+      - CNMUSE_VERSION=${CNMUSE_VERSION:-1.16.30}
       - CNMUSE_RELEASE_CHANNEL=${CNMUSE_RELEASE_CHANNEL:-stable}
       - CNMUSE_BUILD=${CNMUSE_BUILD:-compose}
       - CNMUSE_USERNAME=${CNMUSE_USERNAME:?Set CNMUSE_USERNAME in .env}

@@ -23,7 +23,6 @@
   if (!root.Vue) return;
   const { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } = root.Vue;
   root.CNMuseWorkbench = {
-    components: { GroupReview: root.CNMuseGroupReview },
     props: { active: Boolean, request: Object, revision: Number, overlayOpen: Boolean, action: Function, notify: Function, trackJob: Function },
     emits: ['history'],
     setup(props, { emit }) {
@@ -47,7 +46,7 @@
       const activeSort = computed(() => sortOptions.find(option => option.value === filter.sort_by) || sortOptions[0]);
       const loading = ref(false), error = ref(''), busy = ref(false), outcome = ref(null);
       const selected = ref([]), detail = ref(null), selectedCode = ref(''), detailLoading = ref(false), detailError = ref('');
-      const panel = ref(null), mobile = ref(false), groupCode = ref('');
+      const panel = ref(null), mobile = ref(false);
       let requestId = 0, controller, detailId = 0, detailController, debounce, timer, disposed = false, lastFocus;
       const filterMenu = ref(''), filterMenuQuery = ref(''), filterMenuPanel = ref(null), filterMenuStyle = ref({});
       let filterMenuAnchor;
@@ -259,7 +258,7 @@
         window.removeEventListener?.('scroll', positionFilterMenu, true);
         window.visualViewport?.removeEventListener('resize', positionFilterMenu);
         disposed = true; if (previousOverflow !== undefined) document.body.style.overflow = previousOverflow; invalidate(); ++detailId; detailController?.abort(); clearInterval(timer); mediaQuery?.removeEventListener('change', updateMobile); });
-      return { groupCode, filter, data, groups, activeGroup, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
+      return { filter, data, groups, activeGroup, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
         loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, shortCodeReviewable, panel, mobile,
         filterMenu, filterMenuQuery, filterMenuPanel, filterMenuStyle, filterMenuTitle, filterOptions, hasFilters, activeSort, activeReminder, visibleReminders,
         toggleFilterMenu, closeFilterMenu, pickFilter, resetFilters,
@@ -348,7 +347,7 @@
             <span class="intake-row-state"><span class="intake-status" :class="item.group"><b></b>{{item.label}}</span><small v-if="item.active_job">#{{item.active_job.id}} {{stateLabel(item.active_job.status)}}</small><small v-else-if="item.supplement_pending_count">{{item.supplement_pending_count}} 条补充资源待审核</small><small v-else-if="item.supplement_publishable_count">{{item.supplement_publishable_count}} 个文件待发布</small><small v-else-if="item.shared_review_pending_count>0">共享资源待确认</small><small v-else-if="item.leftover_candidate_count">{{item.leftover_candidate_count}} 个候选待确认</small><small v-else-if="item.stage==='awaiting_file'">下载进度未核验</small><small v-else-if="item.in_emby && item.group==='attention'">Emby 已有 · 仍需处理</small></span>
             <i class="ph ph-caret-right intake-row-arrow" aria-hidden="true"></i>
           </button>
-          <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-primary intake-group-entry" @click="groupCode=item.code">集中审核归属</button>
+          <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-primary intake-group-entry" @click="act('group-review', item)">集中审核归属</button>
         </article>
       </div>
       <footer class="intake-pagination"><span>第 {{data.page}} / {{pages}} 页 · 每页 {{data.limit}} 部</span><div><button class="cn-control intake-button" :disabled="loading || data.page<=1" @click="goPage(data.page-1)" aria-label="工作台上一页"><i class="ph ph-caret-left"></i></button><button class="cn-control intake-button" :disabled="loading || data.page>=pages" @click="goPage(data.page+1)" aria-label="工作台下一页"><i class="ph ph-caret-right"></i></button></div></footer>
@@ -399,7 +398,6 @@
       </template>
     </aside>
   </div>
-  <group-review v-if="groupCode && active" :key="groupCode" :code="groupCode" @close="groupCode='';refresh()" />
 </section>`
   };
 })(typeof window !== 'undefined' ? window : globalThis);

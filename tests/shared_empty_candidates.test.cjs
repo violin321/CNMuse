@@ -48,6 +48,26 @@ test('empty shared candidates expose the staging read action outside more proces
   assert.match(main, /没有新增的待审核文件/);
 });
 
+test('workbench group entry opens shared review and keeps group mode after reading an empty source', async () => {
+  const workbench = fs.readFileSync('app/static/workbench.js', 'utf8');
+  assert.match(workbench, /@click="act\('group-review', item\)">集中审核归属/);
+  const h = createUI();
+  const opening = h.ui.handleWorkbenchAction('group-review', {code:'target',title:'当前影片'});
+  assert.equal(h.ui.sharedResourceReview.show,true);
+  assert.equal(h.requests[0].url,'/api/videos/target/shared-resource');
+  h.requests[0].resolve(response({success:true,code:'target',related_videos:[source()],candidates:[]}));
+  await opening;
+  assert.match(dialogTexts(h.ui), /读取暂存文件/);
+  const reading = h.ui.refreshSharedCandidateSource(h.ui.sharedRefreshSources.value[0]);
+  assert.equal(h.requests[1].url,'/api/videos/source/collection-leftovers/refresh');
+  h.requests[1].resolve(response({success:true,scan_completed:true,scanned_candidate_count:1,scanned_candidate_paths:['main.mp4']}));
+  await flush();
+  h.requests[2].resolve(response({success:true,code:'target',related_videos:[source()],candidates:[candidate()]}));
+  await reading;
+  assert.equal(h.ui.sharedResourceReview.mode,'group');
+  assert.equal(h.ui.sharedResourceReview.candidates[0].name,'main.mp4');
+});
+
 test('shared refresh sources include only the current snapshot staging generations', async () => {
   const {ui} = await opened({sources: [source(), source({code: 'retained', resource_id: 7}),
     source({code: 'missing', has_staging: false}), source({code: 'invalid', resource_id: -2}),

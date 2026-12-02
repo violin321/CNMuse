@@ -3577,10 +3577,11 @@
           <div class="p-4 min-h-0 overflow-y-auto overscroll-contain space-y-4">
             <div v-if="sharedResourceReview.loading" class="py-10 text-center apple-subtext text-sm" role="status">{{ sharedResourceReview.refreshing_source ? '正在读取来源 ' + sharedResourceReview.refreshing_source + ' 的暂存文件…' : '正在读取共享资源审核记录…' }}</div>
             <template v-else>
-              <p class="text-xs apple-subtext leading-relaxed">勾选属于当前影片的文件，确认后直接排队发布。多选表示同一作品的分段；每次处理同一来源的文件。</p>
+              <p v-if="sharedResourceReview.mode==='current'" class="text-xs apple-subtext leading-relaxed">勾选属于当前影片的文件，确认后直接排队发布。多选表示同一作品的分段；每次处理同一来源的文件。</p>
               <p v-if="sharedResourceReview.same_title_in_library.length" role="status" class="text-xs text-amber-700 dark:text-amber-200">同名同磁链的影片已入库：{{ sharedResourceReview.same_title_in_library.join('、') }}。可能是同一影片的重复条目，请先核对已有影片。</p>
               <p v-if="sharedResourceReview.warning" role="status" class="text-xs text-amber-700 dark:text-amber-200">{{ sharedResourceReview.warning }}</p>
-              <div class="space-y-1">
+              <group-review v-if="sharedResourceReview.mode==='group' && sharedResourceReview.candidates.length" :key="sharedResourceReview.code" :code="sharedResourceReview.code" :source-reads="sharedResourceReview.source_reads" @saving="sharedResourceReview.saving=$event" @selected="sharedResourceReview.groupSelected=$event"></group-review>
+              <div v-else-if="!sharedResourceReview.error" class="space-y-1">
                 <div class="flex items-center justify-between gap-2"><h4 class="text-sm font-semibold text-slate-900 dark:text-white">选择文件</h4><span class="text-xs apple-subtext">{{ sharedResourceReview.candidates.length }} 个候选</span></div>
                 <div v-for="item in sharedResourceReview.candidates" :key="sharedCandidateKey(item)" class="py-3 border-b apple-row-divide space-y-2">
                   <div class="flex items-start gap-2">
@@ -3601,7 +3602,7 @@
                   </div>
                 </div>
                 <div v-if="!sharedResourceReview.candidates.length" class="py-5 space-y-2 text-sm apple-subtext">
-                  <p>当前没有可确认的候选文件。</p>
+                  <p>{{sharedRefreshSources.length && !Object.keys(sharedResourceReview.source_reads).length ? '当前没有候选记录，可读取下方来源的暂存文件。' : '当前没有可确认的候选文件。'}}</p>
                   <p v-if="sharedRefreshSources.length" class="text-xs">读取关联来源的暂存目录后，可在此选择属于当前影片的文件。</p>
                   <p v-else class="text-xs">当前没有可读取的关联暂存目录，请核查原资源转存状态。</p>
                 </div>
@@ -3637,10 +3638,10 @@
             </template>
             <div v-if="sharedResourceReview.error" class="space-y-2 text-xs text-amber-700 dark:text-amber-200" role="alert">
               <p>{{ sharedResourceReview.error }}</p>
-              <button type="button" :disabled="sharedResourceReview.loading || sharedResourceReview.saving" @click="openSharedResource({code: sharedResourceReview.code, title: sharedResourceReview.title})" class="min-h-10 px-3 rounded-lg apple-field font-semibold disabled:opacity-40">重新读取审核记录</button>
+              <button type="button" :disabled="sharedResourceReview.loading || sharedResourceReview.saving" @click="openSharedResource({code: sharedResourceReview.code, title: sharedResourceReview.title}, sharedResourceReview.mode)" class="min-h-10 px-3 rounded-lg apple-field font-semibold disabled:opacity-40">重新读取审核记录</button>
             </div>
           </div>
-          <footer class="px-4 py-3 border-t apple-row-divide safe-bottom space-y-2">
+          <footer v-if="sharedResourceReview.mode==='current'" class="px-4 py-3 border-t apple-row-divide safe-bottom space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <p class="text-xs apple-subtext" aria-live="polite">已选 {{ sharedSelectedCandidates.length }} 个文件 · 归入当前影片 <span class="font-mono">{{ sharedResourceReview.code }}</span></p>
               <button type="button" :disabled="!sharedConfirmationReady" @click="confirmSharedCandidates" class="min-h-10 px-4 rounded-full bg-apple-red text-white text-sm font-semibold disabled:opacity-40 active:scale-[0.98] transition"><span v-if="sharedResourceReview.saving">正在确认…</span><span v-else-if="sharedSelectedCandidates.length > 1">确认按 {{ sharedSelectedCandidates.length }} 段发布</span><span v-else>确认给当前影片并发布</span></button>
