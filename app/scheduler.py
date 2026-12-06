@@ -6,16 +6,19 @@ import threading
 from zoneinfo import ZoneInfo
 from typing import Dict, Any, Optional
 
+from app.clock import now_local
+from app.coordination import BRIDGE_LOCK, register_publish_wakeup
 from app.database import (
     enqueue_background_job,
     get_db,
     get_setting,
     log_event,
+    register_job_finished_hook,
 )
 
 _scheduler: Optional[BackgroundScheduler] = None
 _lock = threading.RLock()
-_bridge_lock = threading.Lock()
+_bridge_lock = BRIDGE_LOCK
 _bridge_wakeup_pending = False
 
 # The persisted terminal job timestamp is the clock, not process startup.
@@ -38,7 +41,7 @@ def _setting_int(key: str, default: int, minimum: int = 1, maximum: int = 24 * 3
 
 
 def _schedule_now():
-    return datetime.now(ZoneInfo(os.getenv("TZ", "Asia/Shanghai")))
+    return now_local()
 
 
 def periodic_next_run(job_type, interval_seconds, *, now=None):
@@ -188,6 +191,18 @@ def request_publish_wakeup(delay_seconds=0):
                           # to re-arm; _bridge_lock keeps actual scans serial.
                           replace_existing=True, coalesce=True, max_instances=2,
                           misfire_grace_time=30)
+
+
+def _dispatch_publish_wakeup(delay_seconds=0):
+    return request_publish_wakeup(delay_seconds)
+
+
+def _dispatch_job_finished(job_type):
+    return background_job_finished(job_type)
+
+
+register_publish_wakeup(_dispatch_publish_wakeup)
+register_job_finished_hook(_dispatch_job_finished)
 
 
 def job_publish_wakeup():

@@ -2,15 +2,45 @@ import sqlite3
 from contextlib import contextmanager, nullcontext
 import os
 import json
-import html
-from app.media_classification import classify_media_title
 from datetime import datetime, timedelta
-from typing import List, Dict, Any, Optional, Iterable
+from typing import Callable, List, Dict, Any, Optional, Iterable
 from urllib.parse import quote
+
+from app.clock import now_iso
+from app.schema import (
+    apply_schema_migrations,
+    backfill_retained_candidates,
+    init_ngi_schema,
+    init_notification_schema,
+    init_source_review_schema,
+    init_supplement_publication_schema,
+)
 
 DATA_DIR = os.getenv("DATA_DIR", os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data")))
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "madou_crawler.db")
+
+# Inversion-of-control hook registries populated by upper domain modules
+# (notifications, scheduler, resource_replacement) at import time so
+# ``app.database`` has zero reverse imports into business modules.
+_JOB_RESULT_HOOKS: List[Callable[..., Any]] = []
+_JOB_FINISHED_HOOKS: List[Callable[[str], Any]] = []
+_JOB_RETRY_GUARDS: List[Callable[..., Any]] = []
+
+
+def register_job_result_hook(hook: Callable[..., Any]) -> None:
+    if hook not in _JOB_RESULT_HOOKS:
+        _JOB_RESULT_HOOKS.append(hook)
+
+
+def register_job_finished_hook(hook: Callable[[str], Any]) -> None:
+    if hook not in _JOB_FINISHED_HOOKS:
+        _JOB_FINISHED_HOOKS.append(hook)
+
+
+def register_job_retry_guard(guard: Callable[..., Any]) -> None:
+    if guard not in _JOB_RETRY_GUARDS:
+        _JOB_RETRY_GUARDS.append(guard)
 
 @contextmanager
 def get_db():
@@ -189,34 +219,6 @@ def init_db():
             ON actor_external_matches(actor_id, source_url, work_url) WHERE decision='confirmed';
         """)
 
-        # 幂等迁移旧数据：历史上只有 videos.actor_name，首次启动时补成关系。
-        cursor.execute("""
-        INSERT OR IGNORE INTO video_actors(video_id, actor_id, is_primary)
-        SELECT v.id, a.id, 1
-        FROM videos v
-        JOIN actors a ON a.name = v.actor_name
-        WHERE v.actor_name IS NOT NULL AND TRIM(v.actor_name) != ''
-        """)
-
-        # 旧版只在 videos.category 保存厂牌文字。首次升级时将已有片库
-        # 幂等回填为结构化厂牌及作品关系，不改变原字段和已有展示。
-        migration_now = datetime.now().isoformat()
-        cursor.execute("""
-        INSERT OR IGNORE INTO studios(
-            name, source_video_count, created_at, updated_at
-        )
-        SELECT DISTINCT TRIM(category), 0, ?, ?
-        FROM videos
-        WHERE category IS NOT NULL AND TRIM(category) != ''
-        """, (migration_now, migration_now))
-        cursor.execute("""
-        INSERT OR IGNORE INTO video_studios(video_id, studio_id, is_primary)
-        SELECT v.id, s.id, 1
-        FROM videos v
-        JOIN studios s ON s.name = TRIM(v.category)
-        WHERE v.category IS NOT NULL AND TRIM(v.category) != ''
-        """)
-
         # 下载推送任务表
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS download_tasks (
@@ -336,15 +338,11 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_retained_candidates_assigned ON retained_resource_candidates(assigned_code,state)")
         if not retained_exists:
             # Upgrade earlier replacements once; never reset later decisions.
-            for audit in cursor.execute('SELECT id,old_snapshot FROM video_resource_replacements').fetchall():
-                from app.collection_resources import retain_candidates
-                retain_candidates(conn, audit['id'], json.loads(audit['old_snapshot']))
+            backfill_retained_candidates(conn)
 
         # 系统设置表
-        from app.source_review import init_schema as init_source_review_schema
         init_source_review_schema(conn)
-        from app.supplement_publication import init_schema as init_publication_schema
-        init_publication_schema(conn)
+        init_supplement_publication_schema(conn)
 
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS system_settings (
@@ -435,9 +433,7 @@ def init_db():
             updated_at TEXT NOT NULL
         );
         """)
-        from app.notifications import init_schema as init_notification_schema
         init_notification_schema(conn)
-        from app.ngi_pipeline import init_schema as init_ngi_schema
         init_ngi_schema(conn)
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS staging_probes (
@@ -530,66 +526,11 @@ def init_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_videos_media_type ON videos(media_type);")
 
 
-        # Existing collection pages used to be stored as ordinary movies. The
-        # deterministic title classifier upgrades them without touching files,
-        # download tasks, or MDC-NG state.
-        for video in cursor.execute(
-            "SELECT id, title, magnet, media_type, collection_count, resource_staging_folder FROM videos"
-        ).fetchall():
-            media_type, collection_count = classify_media_title(video["title"])
-            decoded_magnet = html.unescape(video["magnet"] or "") or None
-            changes = []
-            params = []
-            if not video["resource_staging_folder"] and media_type == "collection" and (
-                video["media_type"] != "collection"
-                or video["collection_count"] != collection_count
-            ):
-                changes.extend(("media_type = 'collection'", "collection_count = ?"))
-                params.append(collection_count)
-            if decoded_magnet != video["magnet"]:
-                changes.append("magnet = ?")
-                params.append(decoded_magnet)
-            if changes:
-                params.append(video["id"])
-                cursor.execute(
-                    f"UPDATE videos SET {', '.join(changes)} WHERE id = ?",
-                    params,
-                )
-
-        # 旧数据库可能在上面的建表语句运行前就已存在；再次补迁移可确保
-        # 关系表和历史关系在每次启动时都保持幂等一致。
-        cursor.execute("""
-        INSERT OR IGNORE INTO video_actors(video_id, actor_id, is_primary)
-        SELECT v.id, a.id, 1
-        FROM videos v
-        JOIN actors a ON a.name = v.actor_name
-        WHERE v.actor_name IS NOT NULL AND TRIM(v.actor_name) != ''
-        """)
-
-        cursor.execute("""
-        INSERT OR IGNORE INTO video_actors(video_id, actor_id, is_primary)
-        SELECT v.id, previous.actor_id, 1
-        FROM videos v JOIN actor_source_aliases previous ON previous.name=v.actor_name
-        WHERE v.actor_name IS NOT NULL AND TRIM(v.actor_name) != ''
-        """)
-
-        cursor.execute("""
-        INSERT OR IGNORE INTO video_studios(video_id, studio_id, is_primary)
-        SELECT v.id, s.id, 1
-        FROM videos v
-        JOIN studios s ON s.name = TRIM(v.category)
-        WHERE v.category IS NOT NULL AND TRIM(v.category) != ''
-        """)
-
-        # Retired credential/mode keys must not remain readable in a migrated DB.
         cursor.execute('''CREATE TABLE IF NOT EXISTS shared_group_receipts (
             request_id TEXT PRIMARY KEY, digest TEXT NOT NULL, result TEXT NOT NULL)''')
-        # Compatibility links are backfilled once without touching existing tasks
-        # or claiming that the rest of a historical source page was inspected.
-        from app.source_resources import sync_source_links
-        for video in conn.execute("SELECT id,magnet FROM videos WHERE COALESCE(magnet,'')!='' AND NOT EXISTS (SELECT 1 FROM video_source_links l WHERE l.video_id=videos.id)").fetchall():
-            sync_source_links(conn, video['id'], [video['magnet']])
-        cursor.execute("DELETE FROM system_settings WHERE key IN ('mdcng_ssh_host', 'mdcng_ssh_port', 'mdcng_ssh_user', 'mdcng_ssh_password', 'mdcng_ssh_key', 'mdcng_bridge_mode', 'mdcng_container_name', 'mdcng_path_map_from', 'mdcng_path_map_to', 'cd2_dry_run')")
+        # Run versioned one-time data backfills (tracked in schema_migrations)
+        # so populated databases do not repeat full-table scans on every boot.
+        apply_schema_migrations(conn)
         conn.commit()
 
 def sync_video_actor_links(
@@ -1121,9 +1062,9 @@ def recover_stale_background_jobs() -> int:
             (now, now),
         )
         changed = conn.execute("SELECT changes()").fetchone()[0]
-        from app.notifications import record_job_result
-        for job in interrupted:
-            record_job_result(conn, job, False, None, '进程中断；请核查外部操作结果后再手动重试')
+        for hook in list(_JOB_RESULT_HOOKS):
+            for job in interrupted:
+                hook(conn, job, False, None, '进程中断；请核查外部操作结果后再手动重试')
         conn.execute("""UPDATE supplement_members SET status='uncertain',
             error='进程中断，提交结果未确认；请先核查落盘，不自动重交',updated_at=? WHERE status='pending'""", (now,))
         conn.execute("""UPDATE supplement_publications SET state='needs_review',
@@ -1231,13 +1172,13 @@ def finish_background_job(job_id: int, success: bool, result: Any = None, error:
         changed = conn.execute("SELECT changes()").fetchone()[0]
         row = conn.execute("SELECT * FROM background_jobs WHERE id=?", (job_id,)).fetchone() if changed else None
         if row:
-            from app.notifications import record_job_result
-            record_job_result(conn, row, success, result, error)
+            for hook in list(_JOB_RESULT_HOOKS):
+                hook(conn, row, success, result, error)
         conn.commit()
     if row:
         try:
-            from app.scheduler import background_job_finished
-            background_job_finished(row["job_type"])
+            for hook in list(_JOB_FINISHED_HOOKS):
+                hook(row["job_type"])
         except Exception:
             # Completion is durable; the existing timer/restart derives the same
             # deadline. Never turn an external success into a failed/retried job.
@@ -1256,8 +1197,8 @@ def retry_background_job(job_id: int) -> Dict[str, Any]:
             raise LookupError("后台任务不存在")
         if row["status"] != "failed":
             raise ValueError("只能重新排队失败的后台任务")
-        from app.resource_replacement import assert_job_resource_current
-        assert_job_resource_current(conn, dict(row))
+        for guard in list(_JOB_RETRY_GUARDS):
+            guard(conn, dict(row))
         if row["job_type"] in {
             "xchina_screenshot", "xchina_profile", "xchina_scan_page",
             "xchina_source_notice", "xchina_source_probe", "cache_xchina_screenshots",

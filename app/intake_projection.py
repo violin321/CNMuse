@@ -4,7 +4,11 @@ This projection is read-only: it never checks cloud files or changes workflow
 state. Consumers apply their own scope and pagination to the returned CTE.
 """
 from app.subscription_scope import subscription_expected_sql
-from app.cd2_client import CD2Client
+from app.media_rules import (
+    magnet_identity,
+    normalize_candidate_path,
+    validate_staging_template,
+)
 
 _WORKFLOW_JOB_TYPES = (
     'push_video', 'push_source_resources', 'push_source_supplements', 'publish_supplement',
@@ -386,10 +390,10 @@ def intake_snapshot_cte():
 
 def register_intake_functions(conn):
     # Pure string normalization only; never instantiates a CD2 client.
-    conn.create_function('magnet_key', 1, lambda value: CD2Client.magnet_identity(value or '') or '', deterministic=True)
+    conn.create_function('magnet_key', 1, lambda value: magnet_identity(value or '') or '', deterministic=True)
     def safe_candidate(path):
         try:
-            return int(CD2Client._normalize_candidate_path(path) == path)
+            return int(normalize_candidate_path(path) == path)
         except (TypeError, ValueError):
             return 0
     conn.create_function('safe_candidate', 1, safe_candidate, deterministic=True)
@@ -397,7 +401,7 @@ def register_intake_functions(conn):
         if not staging or not destination:
             return 0
         try:
-            CD2Client.validate_staging_template(staging, destination, require_code=False)
+            validate_staging_template(staging, destination, require_code=False)
             return 1
         except (TypeError, ValueError):
             return 0

@@ -28,21 +28,7 @@ def enabled():
                 and db.get_setting('ngi_url_short_enabled', 'false').lower() == 'true'))
 
 
-def init_schema(conn):
-    conn.executescript("""
-    CREATE TABLE IF NOT EXISTS ngi_publications (
-      id INTEGER PRIMARY KEY, video_id INTEGER NOT NULL,
-      task_id INTEGER NOT NULL, code TEXT NOT NULL,
-      source TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
-      snapshot TEXT NOT NULL, state TEXT NOT NULL,
-      prepared TEXT, job_id TEXT UNIQUE, job TEXT,
-      evidence TEXT, error TEXT NOT NULL DEFAULT '', prepare_failures INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-      UNIQUE(video_id, task_id)
-    );
-    """)
-    if 'prepare_failures' not in {r[1] for r in conn.execute('PRAGMA table_info(ngi_publications)')}:
-        conn.execute('ALTER TABLE ngi_publications ADD COLUMN prepare_failures INTEGER NOT NULL DEFAULT 0')
+from app.schema import init_ngi_schema as init_schema
 
 
 def owns_current(conn, video_id):

@@ -13,8 +13,9 @@ import uuid
 
 from fastapi import HTTPException
 
+from app.coordination import BRIDGE_LOCK, PROCESS_LOCK
 from app.cd2_client import CD2Client
-from app.database import get_db, get_setting
+from app.database import get_db, get_setting, register_job_retry_guard
 
 
 class ResourceChanged(ValueError):
@@ -32,10 +33,8 @@ def normalized_magnet(raw: str) -> str:
 def replacement_window(message="后台正在执行任务或核查落盘文件，请稍后重新打开更换窗口"):
     # Match the single-worker runtime: never detach a snapshot while a worker
     # or automatic publisher is using it outside a SQLite transaction.
-    from app.jobs import _PROCESS_LOCK
-    from app.scheduler import _bridge_lock
     with ExitStack() as stack:
-        for lock in (_PROCESS_LOCK, _bridge_lock):
+        for lock in (PROCESS_LOCK, BRIDGE_LOCK):
             if not lock.acquire(blocking=False):
                 raise HTTPException(409, message)
             stack.callback(lock.release)
@@ -219,3 +218,6 @@ def assert_job_resource_current(conn, job):
         if code and conn.execute("SELECT 1 FROM video_resource_replacements WHERE video_code=? AND created_at>? LIMIT 1",
                                  (code, job["created_at"])).fetchone():
             raise ResourceChanged("影片资源已经更换；旧任务不能重试，请从当前影片重新发起操作")
+
+
+register_job_retry_guard(assert_job_resource_current)

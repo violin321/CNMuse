@@ -12,69 +12,7 @@ from app.database import get_db, get_setting, enqueue_background_job
 from app.source_urls import source_host_aliases
 
 
-def init_schema(conn):
-    conn.executescript("""
-    CREATE TABLE IF NOT EXISTS source_page_checks (
-        video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
-        state TEXT NOT NULL, current_identities TEXT NOT NULL DEFAULT '[]',
-        final_url TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', review_note TEXT NOT NULL DEFAULT '',
-        last_checked_at TEXT NOT NULL, next_check_at TEXT NOT NULL,
-        failures INTEGER NOT NULL DEFAULT 0, new_link_count INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE TABLE IF NOT EXISTS source_page_check_history (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-        state TEXT NOT NULL, identities TEXT NOT NULL, final_url TEXT NOT NULL,
-        note TEXT NOT NULL, checked_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_source_history_video ON source_page_check_history(video_id,id);
-    CREATE INDEX IF NOT EXISTS idx_source_check_due ON source_page_checks(next_check_at);
-    CREATE TABLE IF NOT EXISTS source_change_decisions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-        generation INTEGER NOT NULL, primary_identity TEXT NOT NULL,
-        decision TEXT NOT NULL CHECK(decision IN ('keep_primary','supplement')),
-        source_revision TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
-        evidence TEXT NOT NULL, created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_source_decision_generation
-        ON source_change_decisions(video_id,generation,primary_identity,id);
-    CREATE TABLE IF NOT EXISTS supplement_batches (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-        root TEXT NOT NULL UNIQUE, dest_folder TEXT NOT NULL,
-        state TEXT NOT NULL DEFAULT 'review', base_identity TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_supplement_open ON supplement_batches(video_id) WHERE state='review';
-    CREATE TABLE IF NOT EXISTS supplement_members (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        batch_id INTEGER NOT NULL REFERENCES supplement_batches(id) ON DELETE CASCADE,
-        link_id INTEGER NOT NULL REFERENCES video_source_links(id) ON DELETE CASCADE,
-        identity TEXT NOT NULL, magnet TEXT NOT NULL, staging_folder TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending', error TEXT NOT NULL DEFAULT '',
-        external_task_id TEXT, decision TEXT NOT NULL DEFAULT 'pending',
-        selected_paths TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-        UNIQUE(batch_id,link_id)
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_supplement_identity ON supplement_members(identity)
-        WHERE status IN ('pending','success','uncertain');
-    """)
-    columns = {row[1] for row in conn.execute('PRAGMA table_info(source_page_checks)')}
-    if 'review_generation' not in columns:
-        conn.execute('ALTER TABLE source_page_checks ADD COLUMN review_generation INTEGER NOT NULL DEFAULT 1')
-    # The epoch belongs to the persisted primary pointer as well as the page.
-    # A -> B -> A must not revive an approval made before either change.
-    conn.executescript("""
-    CREATE TRIGGER IF NOT EXISTS source_review_primary_changed
-    AFTER UPDATE OF magnet ON videos
-    WHEN COALESCE(OLD.magnet,'') != COALESCE(NEW.magnet,'')
-    BEGIN
-        UPDATE source_page_checks SET review_generation=review_generation+1
-        WHERE video_id=NEW.id;
-    END;
-    """)
+from app.schema import init_source_review_schema as init_schema
 
 
 def check_record(conn, code):

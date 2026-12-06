@@ -10,8 +10,12 @@ import hashlib
 import json
 import posixpath
 
-from app.cd2_client import CD2Client
 from app.database import sync_collection_candidates
+from app.media_rules import (
+    magnet_identity,
+    normalize_candidate_path,
+    validate_staging_template,
+)
 
 
 @dataclass(frozen=True)
@@ -45,7 +49,7 @@ class CandidateSource:
         candidate_source(conn, self.code, self.resource_id)
         now = datetime.now().isoformat()
         for item in candidates or []:
-            path = CD2Client._normalize_candidate_path(item.get('path') or '')
+            path = normalize_candidate_path(item.get('path') or '')
             conn.execute("""INSERT INTO retained_resource_candidates
                 (resource_id,video_code,candidate_path,name,size,first_seen_at,last_seen_at,updated_at)
                 VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(resource_id,candidate_path) DO UPDATE SET
@@ -75,18 +79,18 @@ def candidate_source(conn, code, resource_id=0):
         if not successful or any(type(task.get('id')) is not int or not 0 < task['id'] <= 2**63 - 1 for task in successful):
             raise ValueError(invalid_snapshot)
         task = max(successful, key=lambda item: item['id'])
-        old_identity = CD2Client.magnet_identity(row['old_magnet'])
+        old_identity = magnet_identity(row['old_magnet'])
         if (task.get('video_code') != code or not isinstance(task.get('magnet'), str)
-                or not old_identity or CD2Client.magnet_identity(task['magnet']) != old_identity
+                or not old_identity or magnet_identity(task['magnet']) != old_identity
                 or any(not isinstance(task.get(key), str) or not task[key].strip()
                        for key in ('staging_folder', 'dest_folder'))):
             raise ValueError(invalid_snapshot)
-        CD2Client.validate_staging_template(task['staging_folder'], task['dest_folder'], require_code=False)
+        validate_staging_template(task['staging_folder'], task['dest_folder'], require_code=False)
         current = conn.execute("SELECT * FROM download_tasks WHERE id=?", (task['id'],)).fetchone()
         if (not current or current['status']!='superseded' or current['video_code']!=code
                 or current['staging_folder']!=task['staging_folder']
                 or current['dest_folder']!=task['dest_folder']
-                or CD2Client.magnet_identity(current['magnet'])!=old_identity):
+                or magnet_identity(current['magnet'])!=old_identity):
             raise ValueError("旧资源的暂存记录已变化，未操作文件")
         return CandidateSource(code, resource_id, video, task)
     video = conn.execute("SELECT * FROM videos WHERE code=?", (code,)).fetchone()
@@ -111,7 +115,7 @@ def assert_retained_target(conn, source, target_code):
     if not source.resource_id:
         return
     target = conn.execute("SELECT magnet FROM videos WHERE code=?", (target_code,)).fetchone()
-    if not target or CD2Client.magnet_identity(target['magnet'] or '') != CD2Client.magnet_identity(source.task['magnet']):
+    if not target or magnet_identity(target['magnet'] or '') != magnet_identity(source.task['magnet']):
         raise ValueError("目标影片已不再引用这份旧磁链，请重新核查共享关系")
 
 
@@ -134,7 +138,7 @@ def shared_batch_members(conn, source_code):
     owners = []
     for member in members:
         task = tasks.get(member['task_id']) or {}
-        identity = CD2Client.magnet_identity(member['magnet'] or '')
+        identity = magnet_identity(member['magnet'] or '')
         folder = str(member['staging_folder'] or '').rstrip('/')
         # A newly discovered, unsubmitted member has no physical directory yet.
         # Reserve its deterministic child so it cannot fall back to a root owner.
@@ -152,7 +156,7 @@ def shared_batch_members(conn, source_code):
             reason = '该资源尚无成功转存记录，请先核查对应资源状态'
         elif (task.get('video_code') != source_code or task.get('id') != member['task_id']
                 or not identity or identity != member['identity']
-                or CD2Client.magnet_identity(task.get('magnet') or '') != identity
+                or magnet_identity(task.get('magnet') or '') != identity
                 or str(task.get('staging_folder') or '').rstrip('/') != folder
                 or str(task.get('dest_folder') or '').rstrip('/') != str(batch['dest_folder'] or '').rstrip('/')):
             reason = '该资源的转存身份或目录记录已变化，请先打开本作品统一审核'
@@ -166,7 +170,7 @@ def shared_batch_members(conn, source_code):
 
 def shared_batch_candidate_reason(batch, candidate, source_code, target_code, target_identity):
     try:
-        path = CD2Client._normalize_candidate_path(candidate['candidate_path'])
+        path = normalize_candidate_path(candidate['candidate_path'])
         if path != candidate['candidate_path']:
             raise ValueError('noncanonical path')
     except (TypeError, ValueError):
@@ -202,11 +206,11 @@ def shared_confirmation_snapshot(conn, source_code, resource_id, target_code):
         'source_task_id': task.get('id'),
         'expected_source_staging_folder': str(task.get('staging_folder') or ''),
         'expected_source_dest_folder': str(task.get('dest_folder') or ''),
-        'expected_source_magnet': CD2Client.magnet_identity(task.get('magnet') or ''),
-        'expected_source_video_magnet': CD2Client.magnet_identity(source.video.get('magnet') or ''),
+        'expected_source_magnet': magnet_identity(task.get('magnet') or ''),
+        'expected_source_video_magnet': magnet_identity(source.video.get('magnet') or ''),
         'target_code': target_code,
         'expected_target_id': target['id'],
-        'expected_target_magnet': CD2Client.magnet_identity(target['magnet'] or ''),
+        'expected_target_magnet': magnet_identity(target['magnet'] or ''),
         'expected_target_title': target['title'],
         'expected_target_actor': target['actor_name'],
         'expected_target_task_id': target_task['id'] if target_task else None,
@@ -244,8 +248,8 @@ def shared_confirmation_snapshot(conn, source_code, resource_id, target_code):
         reason = '目标影片已有原资源或暂存候选，请先完成目标原资源的统一审核'
     else:
         try:
-            CD2Client.validate_staging_template(binding['expected_source_staging_folder'],
-                                               binding['expected_source_dest_folder'], require_code=False)
+            validate_staging_template(binding['expected_source_staging_folder'],
+                                      binding['expected_source_dest_folder'], require_code=False)
             assert_retained_target(conn, source, target_code)
         except ValueError:
             reason = '来源暂存目录或共享关系已变化，请重新核查资源'
@@ -302,7 +306,7 @@ def shared_candidate_blocked_reason(candidate, target_code):
     if candidate['assigned_code'] not in (None, '', target_code):
         return '候选已分配给其他影片，请先核查原分组'
     try:
-        CD2Client._normalize_candidate_path(candidate['candidate_path'])
+        normalize_candidate_path(candidate['candidate_path'])
     except (TypeError, ValueError):
         return '候选路径无法核验，请重新核查来源候选'
     return ''

@@ -229,7 +229,7 @@ def release_publish_slot(code: str, *, now: datetime | None = None, notify: bool
                          AND job_type IN ('resolve_collection_main_video','resolve_collection_parts','repair_mdc_code_only','organize_video')""",
                     (due, due),
                 )
-            from app.scheduler import request_publish_wakeup
+            from app.coordination import request_publish_wakeup
             request_publish_wakeup(delay)
         except Exception:
             db.log_event("WARNING", "发布锁已释放；即时唤醒失败，等待常规巡检", "mdcng")

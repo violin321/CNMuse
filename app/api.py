@@ -33,11 +33,92 @@ from app.security import (
     update_control_credentials, verify_control_credentials,
 )
 from app.scheduler import get_scheduler_status, start_scheduler, stop_scheduler
+from app import notifications as _notifications_hooks  # noqa: F401 - register DB hooks
+from app import resource_replacement as _replacement_hooks  # noqa: F401 - register DB hooks
 from app.settings_validation import validate_settings_update
 from app.source_urls import canonical_source_url
 from app.version import APP_VERSION, BUILD_ID, version_info
 from app.subscription_scope import subscription_expected_sql as _subscription_expected_sql
 from app.workbench import router as workbench_router
+from app.routers.notifications import (
+    NotificationDeleteAllModel,
+    NotificationDeleteModel,
+    NotificationDeleteReadModel,
+    NotificationDeleteSingleModel,
+    NotificationReadModel,
+    delete_notifications,
+    list_notifications,
+    read_notifications,
+    router as notifications_router,
+)
+from app.routers.supplements import (
+    SourceChangeDecisionModel,
+    SourceResourceIncludedModel,
+    SupplementDecisionModel,
+    SupplementFinishModel,
+    SupplementPublicationConfirmModel,
+    SupplementPublicationFileModel,
+    SupplementPublicationPlanModel,
+    SupplementPublicationPrimaryModel,
+    SupplementSubmitModel,
+    confirm_supplement_publication,
+    decide_source_change,
+    decide_supplement_resource,
+    finish_supplement_resources,
+    get_primary_resource,
+    get_source_resources,
+    get_supplement_resources,
+    list_supplement_publications,
+    plan_supplement_publication,
+    preview_primary_resource,
+    preview_supplement_resource,
+    refresh_source_resources,
+    resume_supplement_publication,
+    router as supplements_router,
+    set_source_resource_included,
+    submit_source_resources,
+    submit_supplement_resources,
+)
+from app.routers.system import (
+    CredentialUpdateModel,
+    TestMDCModel,
+    TestNetworkModel,
+    clear_logs,
+    get_account_api,
+    get_emby_status,
+    get_logs,
+    get_mcp_info,
+    get_settings_api,
+    get_version_api,
+    healthz,
+    normalize_source_urls,
+    normalize_stored_source_urls as _normalize_stored_source_urls,
+    router as system_router,
+    sync_emby,
+    test_cd2_service,
+    test_emby,
+    test_mcp_service,
+    test_mdcng_bridge,
+    test_mdcng_connection,
+    test_network_connection,
+    test_notification,
+    test_notification_legacy,
+    trigger_mdc_manual,
+    update_account_credentials,
+)
+from app.routers.tasks import (
+    TaskBatchModel,
+    delete_tasks_batch,
+    get_job_status,
+    get_jobs,
+    list_task_actors,
+    list_tasks,
+    release_task,
+    release_tasks_batch,
+    retry_job,
+    retry_task,
+    router as tasks_router,
+)
 from app.intake_projection import (
     META as INTAKE_META, annotate_intake, intake_snapshot_cte,
     register_intake_functions,
@@ -78,6 +159,10 @@ app = FastAPI(
 )
 
 app.include_router(workbench_router)
+app.include_router(notifications_router)
+app.include_router(supplements_router)
+app.include_router(tasks_router)
+app.include_router(system_router)
 
 PUBLIC_CONTROL_PATHS = {"/login", "/logout", "/favicon.svg", "/favicon.ico"}
 LOGIN_CSRF_COOKIE = "cnmuse_login_csrf"
@@ -188,9 +273,6 @@ class PushDownloadModel(BaseModel):
     magnet: Optional[str] = None
     archive_collection: bool = False
 
-class TaskBatchModel(BaseModel):
-    ids: List[int]
-
 class VideoBatchModel(BaseModel):
     codes: List[str]
 
@@ -257,12 +339,6 @@ class MDCShortCodeReviewModel(BaseModel):
     note: Optional[str] = Field(default=None, max_length=300)
     mark_waiting: bool = False
 
-
-class CredentialUpdateModel(BaseModel):
-    current_password: str
-    new_username: str
-    new_password: str
-    confirm_password: str
 
 def _safe_next_path(value: str | None) -> str:
     candidate = (value or "/").strip()
@@ -357,19 +433,6 @@ async def logout(request: Request):
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
     return response
-
-
-@app.get("/api/version")
-def get_version_api():
-    """Return the release metadata shown in the authenticated console header."""
-    return version_info()
-
-
-@app.get("/healthz")
-def healthz():
-    with get_db() as conn:
-        conn.execute("SELECT 1").fetchone()
-    return {"status": "ok", "version": app.version}
 
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
@@ -1248,65 +1311,6 @@ def list_recent_subscribed_videos(limit: int = Query(default=3, ge=1, le=10)):
         return {"videos": recent_subscribed_videos(conn, limit)}
 
 
-class NotificationReadModel(BaseModel):
-    ids: List[int] = Field(default_factory=list, max_length=100)
-    through_id: Optional[int] = Field(default=None, ge=0)
-
-
-class NotificationDeleteSingleModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    scope: Literal['single']
-    id: int = Field(gt=0, le=9223372036854775807, strict=True)
-
-
-class NotificationDeleteReadModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    scope: Literal['read']
-    through_id: int = Field(ge=0, le=9223372036854775807, strict=True)
-
-
-class NotificationDeleteAllModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    scope: Literal['all']
-    through_id: int = Field(ge=0, le=9223372036854775807, strict=True)
-
-
-NotificationDeleteModel = Annotated[
-    Union[NotificationDeleteSingleModel, NotificationDeleteReadModel, NotificationDeleteAllModel],
-    Field(discriminator='scope'),
-]
-
-
-@app.get('/api/notifications')
-def list_notifications(
-    unread_only: bool = False,
-    level: Literal['all', 'info', 'success', 'warning', 'error'] = 'all',
-    page: int = Query(default=1, ge=1),
-    limit: int = Query(default=20, ge=1, le=100),
-):
-    from app.notifications import snapshot
-    return snapshot(unread_only=unread_only, level=level, page=page, limit=limit)
-
-
-@app.post('/api/notifications/read')
-def read_notifications(payload: NotificationReadModel):
-    from app.notifications import mark_read
-    if any(value <= 0 for value in payload.ids):
-        raise HTTPException(422, '消息编号无效')
-    try:
-        return mark_read(ids=payload.ids, through_id=payload.through_id)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-
-
-@app.post('/api/notifications/delete')
-def delete_notifications(payload: NotificationDeleteModel):
-    from app.notifications import delete_notifications as delete_messages
-    if payload.scope == 'single':
-        return delete_messages(scope='single', notification_id=payload.id)
-    return delete_messages(scope=payload.scope, through_id=payload.through_id)
-
-
 @app.get("/api/videos")
 def list_videos(
     actor: Optional[str] = Query(default=None, max_length=100),
@@ -1546,243 +1550,6 @@ class ResourceReplacementModel(BaseModel):
     confirmed: bool = False
 
 
-class SourceResourceIncludedModel(BaseModel):
-    included: bool
-
-
-class SupplementDecisionModel(BaseModel):
-    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
-    decision: Literal['duplicate','alternative','parts','collection','unrelated','deferred']
-    selected_paths: List[str] = Field(default_factory=list,max_length=500)
-    note: str = Field(default='',max_length=500)
-
-
-class SupplementSubmitModel(BaseModel):
-    retry_rejected: bool = False
-    confirm_source_change: bool = False
-    source_revision: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
-
-
-class SourceChangeDecisionModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    source_revision: str = Field(pattern=r'^[a-f0-9]{64}$')
-    decision: Literal['keep_primary']
-    note: str = Field(default='', max_length=500)
-
-
-class SupplementFinishModel(BaseModel):
-    revision: str = Field(pattern=r'^[a-f0-9]{64}$')
-
-
-class SupplementPublicationFileModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    member_id: int = Field(gt=0, strict=True)
-    path: str = Field(min_length=1, max_length=1000)
-
-
-class SupplementPublicationPrimaryModel(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    primary_id: str = Field(pattern=r'^[a-f0-9]{64}$')
-
-
-class SupplementPublicationPlanModel(SupplementFinishModel):
-    model_config = ConfigDict(extra='forbid')
-    batch_id: int = Field(gt=0)
-    selected: List[Union[SupplementPublicationFileModel, SupplementPublicationPrimaryModel]] = Field(min_length=1, max_length=50)
-    kind: Literal['supplement', 'replace', 'merge_parts']
-    layout: Literal['single', 'parts']
-
-
-class SupplementPublicationConfirmModel(SupplementFinishModel):
-    confirmed: bool = False
-
-
-@app.get('/api/videos/{code}/supplement-publications')
-def list_supplement_publications(code: str, batch_id: int | None = Query(default=None, gt=0)):
-    from app.supplement_publication import listing
-    try:
-        return JSONResponse(listing(code, batch_id), headers={'Cache-Control': 'no-store'})
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.post('/api/videos/{code}/supplement-publications/plan')
-def plan_supplement_publication(code: str, payload: SupplementPublicationPlanModel):
-    from app.supplement_publication import prepare
-    try:
-        return prepare(code, **payload.model_dump())
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(502, '暂时无法核验发布文件，请稍后重试') from exc
-
-
-@app.post('/api/videos/{code}/supplement-publications/{publication_id}/confirm')
-def confirm_supplement_publication(code: str, publication_id: str, payload: SupplementPublicationConfirmModel):
-    from app.supplement_publication import queue
-    try:
-        return queue(code, publication_id, payload.revision, payload.confirmed)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.post('/api/videos/{code}/supplement-publications/{publication_id}/resume')
-def resume_supplement_publication(code: str, publication_id: str, payload: SupplementPublicationConfirmModel):
-    from app.supplement_publication import queue
-    try:
-        return queue(code, publication_id, payload.revision, payload.confirmed, resume=True)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.get('/api/videos/{code}/primary-resource')
-def get_primary_resource(code: str):
-    """Inspect the original resource without changing its review or library state."""
-    from app.primary_resource_preview import snapshot
-    try:
-        data = snapshot(code)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(502, '暂时无法核查原资源，请稍后重试') from exc
-    return JSONResponse(data, headers={'Cache-Control': 'no-store'})
-
-
-@app.get('/api/videos/{code}/primary-resource/preview')
-def preview_primary_resource(
-    code: str,
-    candidate_id: str = Query(..., pattern=r'^[a-f0-9]{64}$'),
-    revision: str = Query(..., pattern=r'^[a-f0-9]{64}$'),
-):
-    from app.primary_resource_preview import preview_candidate
-    try:
-        preview_url = preview_candidate(code, candidate_id, revision)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(502, '暂时无法生成原资源播放地址，请稍后重试') from exc
-    return RedirectResponse(preview_url, status_code=307, headers={
-        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
-    })
-
-
-@app.get('/api/videos/{code}/source-resources/supplements')
-def get_supplement_resources(code: str, batch_id: int | None = Query(default=None, gt=0)):
-    from app.supplemental_resources import snapshot
-    try:
-        return snapshot(code,inspect=True,batch_id=batch_id)
-    except ValueError as exc:
-        raise HTTPException(409,str(exc)) from exc
-
-
-@app.post('/api/videos/{code}/source-resources/supplements')
-def submit_supplement_resources(code: str, payload: SupplementSubmitModel = SupplementSubmitModel()):
-    from app.source_change_review import assert_source_transfer
-    from app.source_resources import source_links
-    from app.source_review import check_record
-    with get_db() as conn:
-        video=conn.execute('SELECT * FROM videos WHERE code=?',(code,)).fetchone()
-        if not video:
-            raise HTTPException(404,'影片不存在')
-        try:
-            context=assert_source_transfer(video, check_record(conn,code), source_links(conn,code),
-                confirm_source_change=payload.confirm_source_change, source_revision=payload.source_revision)
-        except ValueError as exc:
-            raise HTTPException(409,str(exc)) from exc
-    job=enqueue_background_job('push_source_supplements',{'code':code,'retry_rejected':payload.retry_rejected,
-        'confirm_source_change':payload.confirm_source_change,'source_revision':context['source_revision']},dedupe_key='push_video:'+code)
-    return {'success':True,'queued':True,'job_id':job['id'],'duplicate':job['duplicate'],
-            'message':'新增源链已排队补充转存；原影片状态保留，补充资源单独待确认'}
-
-
-@app.post('/api/videos/{code}/source-resources/source-decision')
-def decide_source_change(code: str, payload: SourceChangeDecisionModel):
-    from app.source_change_review import keep_primary_source
-    try:
-        return keep_primary_source(code, source_revision=payload.source_revision, note=payload.note)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.patch('/api/videos/{code}/source-resources/supplements/{member_id}')
-def decide_supplement_resource(code: str, member_id: int, payload: SupplementDecisionModel):
-    from app.supplemental_resources import decide
-    try:
-        return decide(code,member_id,**payload.model_dump())
-    except ValueError as exc:
-        raise HTTPException(409,str(exc)) from exc
-
-
-@app.get('/api/videos/{code}/source-resources/supplements/{member_id}/preview')
-def preview_supplement_resource(
-    code: str, member_id: int,
-    path: str = Query(..., min_length=1, max_length=1000),
-    revision: str = Query(..., pattern=r'^[a-f0-9]{64}$'),
-    batch_id: int | None = Query(default=None, gt=0),
-):
-    from app.supplemental_resources import preview_candidate
-    try:
-        if path.startswith(('/', '\\')):
-            raise ValueError('候选路径必须位于当前补充资源暂存目录内')
-        candidate_path = CD2Client._normalize_candidate_path(path)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    try:
-        preview_url = preview_candidate(code, member_id, path=candidate_path, revision=revision, batch_id=batch_id)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except RuntimeError as exc:
-        raise HTTPException(502, '暂时无法生成补充资源播放地址，请稍后重试') from exc
-    return RedirectResponse(preview_url, status_code=307, headers={
-        'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
-    })
-
-
-@app.post('/api/videos/{code}/source-resources/supplements/finish')
-def finish_supplement_resources(code: str, payload: SupplementFinishModel):
-    from app.supplemental_resources import finish
-    try:
-        return finish(code,payload.revision)
-    except ValueError as exc:
-        raise HTTPException(409,str(exc)) from exc
-
-
-@app.get('/api/videos/{code}/source-resources')
-def get_source_resources(code: str):
-    from app.source_resources import resource_snapshot
-    try:
-        return resource_snapshot(code)
-    except ValueError as exc:
-        raise HTTPException(404, str(exc)) from exc
-
-
-@app.post('/api/videos/{code}/source-resources/refresh')
-def refresh_source_resources(code: str):
-    with get_db() as conn:
-        if not conn.execute('SELECT 1 FROM videos WHERE code=?', (code,)).fetchone():
-            raise HTTPException(404, '影片不存在')
-    job = enqueue_background_job('refresh_source_resources', {'code': code}, dedupe_key=f'refresh_source_resources:{code}')
-    return {'success': True, 'queued': True, 'job_id': job['id'], 'duplicate': job['duplicate'], 'message': '已排队重新读取源站全部磁链'}
-
-
-@app.patch('/api/videos/{code}/source-resources/{link_id}')
-def set_source_resource_included(code: str, link_id: int, payload: SourceResourceIncludedModel):
-    from app.source_resources import set_resource_included
-    try:
-        return set_resource_included(code, link_id, payload.included)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.post('/api/videos/{code}/source-resources/submit')
-def submit_source_resources(code: str):
-    with get_db() as conn:
-        if not conn.execute('SELECT 1 FROM videos WHERE code=?', (code,)).fetchone():
-            raise HTTPException(404, '影片不存在')
-    job = enqueue_background_job('push_source_resources', {'code': code}, dedupe_key=f'push_video:{code}')
-    return {'success': True, 'queued': True, 'job_id': job['id'], 'duplicate': job['duplicate'], 'message': '全部磁链已排队分别转存，已接受的资源将跳过'}
-
-
 @app.get("/api/videos/{code}/resource-replacement")
 def get_resource_replacement(code: str):
     from app.resource_replacement import replacement_context
@@ -1807,102 +1574,8 @@ def replace_video_resource(code: str, payload: ResourceReplacementModel):
 @app.patch("/api/videos/{code}/magnet")
 def update_video_magnet(code: str, payload: VideoMagnetUpdateModel):
     """Save one link, optionally queuing its exact resource in the same commit."""
-    try:
-        normalized = CD2Client.normalize_download_link(payload.magnet)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    job = None
-    with get_db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        video = conn.execute("SELECT * FROM videos WHERE code = ?", (code,)).fetchone()
-        if not video:
-            raise HTTPException(status_code=404, detail="影片不存在")
-        from app.source_resources import batch_for, _assert_idle
-        if CD2Client.magnet_identity(video["magnet"]) != CD2Client.magnet_identity(normalized):
-            try:
-                _assert_idle(conn, code, transfers=True)
-                from app.supplemental_resources import assert_primary_change_safe
-                assert_primary_change_safe(conn, video['id'])
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
-            if batch_for(conn, code):
-                raise HTTPException(409, '该影片使用多磁链审核，请从“源站全部磁链”管理资源')
-            for publishing_job in conn.execute("SELECT payload FROM background_jobs WHERE status IN ('queued','running') AND job_type IN ('publish_assigned_collection_main','publish_assigned_collection_parts')"):
-                payload_json = json.loads(publishing_job['payload'] or '{}')
-                if code in (payload_json.get('source_code'), payload_json.get('target_code')):
-                    raise HTTPException(409, '还有共享资源发布任务，请完成后再修改磁链')
-            protected = conn.execute(
-                """SELECT id FROM download_tasks WHERE video_code = ?
-                   AND status IN ('pending', 'success', 'running', 'queued', 'superseded') LIMIT 1""", (code,)
-            ).fetchone()
-            if protected or video["download_status"] == "success":
-                raise HTTPException(status_code=409, detail="该影片已有 CD2 接受的任务；请先核查远端文件，不能直接更换磁链")
-        else:
-            # A renamed ED2K link must not replace the accepted audit pointer.
-            normalized = video["magnet"]
-        if payload.auto_transfer:
-            try:
-                _assert_idle(conn, code)
-            except ValueError as exc:
-                raise HTTPException(409, str(exc)) from exc
-            if batch_for(conn, code) or conn.execute(
-                "SELECT 1 FROM supplement_batches WHERE video_id=? AND state='review'", (video['id'],)
-            ).fetchone():
-                raise HTTPException(409, '该影片已有多磁链或补充资源审核，请从资源审核流程继续处理')
-            if video['in_emby'] or video['download_status'] == 'success' or (video['mdc_status'] or 'none') not in {'none', 'pending', ''}:
-                raise HTTPException(409, '该影片已进入候选审核、刮削或入库流程，请先核查原资源')
-            if (video['media_type'] or 'movie') == 'collection':
-                raise HTTPException(409, '该条目是合集，请先保存资源链接，再单独选择“归档合集”')
-            if conn.execute("""SELECT 1 FROM download_tasks WHERE video_code=?
-                AND status IN ('pending','queued','running','success','superseded') LIMIT 1""", (code,)).fetchone():
-                raise HTTPException(409, '该影片已有受保护的转存任务，请核查任务或使用“更换资源”')
-            active = conn.execute("""SELECT id,status,job_type,payload FROM background_jobs
-                WHERE dedupe_key=? AND status IN ('queued','running') ORDER BY id DESC LIMIT 1""",
-                (f'push_video:{code}',)).fetchone()
-            if active:
-                try:
-                    active_payload = json.loads(active['payload'] or '{}')
-                except (ValueError, TypeError):
-                    active_payload = {}
-                if not isinstance(active_payload, dict):
-                    active_payload = {}
-                expected = active_payload.get('expected_magnet') or video['magnet']
-                if active['job_type'] != 'push_video' or CD2Client.magnet_identity(expected) != CD2Client.magnet_identity(normalized):
-                    raise HTTPException(409, '该影片还有其他资源转存任务，请完成后再保存并转存')
-                job = {'id': active['id'], 'status': active['status'], 'duplicate': True}
-        now = datetime.now().isoformat()
-        if normalized != video['magnet'] or (payload.auto_transfer and video['source'] != 'manual'):
-            conn.execute(
-                "UPDATE videos SET magnet = ?, source = 'manual', updated_at = ? WHERE id = ?",
-                (normalized, now, video['id']),
-            )
-        # Keep the saved pointer represented immediately; discovery history is
-        # retained by the same helper used by source-page observations.
-        from app.source_resources import sync_source_links
-        sync_source_links(conn, video['id'], [normalized])
-        if payload.auto_transfer:
-            conn.execute("UPDATE videos SET download_status='pending' WHERE id=?", (video['id'],))
-        if payload.auto_transfer and job is None:
-            # Do not call enqueue_background_job here: its separate connection
-            # would split the saved pointer from the queue acknowledgement.
-            import sqlite3
-            try:
-                cursor = conn.execute("""INSERT INTO background_jobs
-                    (job_type,payload,status,dedupe_key,attempts,max_attempts,created_at,updated_at)
-                    VALUES('push_video',?,'queued',?,0,1,?,?)""",
-                    (json.dumps({'code': code, 'expected_magnet': normalized}, ensure_ascii=False),
-                     f'push_video:{code}', now, now))
-            except sqlite3.Error as exc:
-                raise HTTPException(503, '转存排队失败，资源链接未保存，请稍后重试') from exc
-            job = {'id': cursor.lastrowid, 'status': 'queued', 'duplicate': False}
-    if job:
-        log_event('INFO', f"手动保存影片资源链接 [{code}] 并排队转存 #{job['id']}", 'api')
-        return {'success': True, 'magnet': normalized, 'queued': True, 'job_id': job['id'],
-                'duplicate': job['duplicate'], 'status': job['status'],
-                'message': f'[{code}] 资源链接已保存并排队转存；CD2 接受结果待核查'}
-    log_event("INFO", f"手动保存影片资源链接 [{code}]（未提交 CD2）", "api")
-    return {"success": True, "message": f"[{code}] 资源链接已保存，尚未提交 CD2", "magnet": normalized}
+    from app.transfer_service import save_video_magnet
+    return save_video_magnet(code, payload.magnet, auto_transfer=bool(payload.auto_transfer))
 
 
 @app.patch("/api/videos/{code}/status")
@@ -2022,201 +1695,16 @@ def save_mdc_short_code_review(code: str, payload: MDCShortCodeReviewModel):
 
 @app.post("/api/videos/{code}/push-download")
 def push_video_download(code: str, payload: Optional[PushDownloadModel] = None, dest_folder: Optional[str] = None):
-    target_dest = (payload.dest_folder if payload and payload.dest_folder else dest_folder)
+    from app.transfer_service import push_video_download as _push_video_download
+    target_dest = payload.dest_folder if payload and payload.dest_folder else dest_folder
     custom_magnet = payload.magnet if payload and payload.magnet else None
     archive_collection = bool(payload and payload.archive_collection)
-
-    with get_db() as conn:
-        v = conn.execute("SELECT * FROM videos WHERE code = ?", (code,)).fetchone()
-
-    if not v:
-        raise HTTPException(status_code=404, detail="视频不存在")
-
-    from app.source_resources import source_links, submit_resources, batch_for
-    with get_db() as conn:
-        from app.source_review import assert_source_usable
-        if not custom_magnet:
-            try:
-                assert_source_usable(conn,code)
-            except ValueError as exc:
-                raise HTTPException(409,str(exc)) from exc
-        multiple_links = len(source_links(conn, code)) > 1
-        multi_batch = batch_for(conn, code)
-        has_supplement_history = conn.execute('SELECT 1 FROM supplement_batches b JOIN supplement_members m ON m.batch_id=b.id WHERE b.video_id=? LIMIT 1',(v['id'],)).fetchone() is not None
-    if multiple_links and not custom_magnet and (v['source'] != 'manual' or multi_batch) and (multi_batch or not has_supplement_history):
-        try:
-            return submit_resources(code, dest_folder=target_dest, retry_failed=True)
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-
-    is_collection = (v["media_type"] or "movie") == "collection"
-    if is_collection and not archive_collection:
-        raise HTTPException(status_code=409, detail="该条目是多文件合集，请使用“归档合集”；合集不会进入 MDC-NG 单片流程")
-    if archive_collection and not is_collection:
-        raise HTTPException(status_code=400, detail="普通影片不能使用合集归档模式")
-    if archive_collection:
-        target_dest = target_dest or get_setting(
-            "cd2_collection_folder", "/115/麻豆影视合集/{actor}/[{code}] {title}"
-        )
-        regular_dest = get_setting("cd2_dest_folder", "/115/麻豆影视/{actor}")
-        staging_dest = get_setting("cd2_staging_folder", "")
-        try:
-            # The collection archive must stay on the same CD2 mount while
-            # remaining outside both the MDC-NG watch tree and the staging tree.
-            CD2Client.validate_staging_template(target_dest, regular_dest)
-            CD2Client.validate_staging_template(staging_dest, target_dest)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=f"合集归档目录不安全: {exc}") from exc
-
-    magnet = custom_magnet or v["magnet"]
-    if not magnet:
-        raise HTTPException(status_code=400, detail="该作品尚无磁力链接，无法推送")
-
-    if custom_magnet and custom_magnet != v["magnet"]:
-        update_video_magnet(code, VideoMagnetUpdateModel(magnet=custom_magnet))
-        with get_db() as conn:
-            v = conn.execute("SELECT * FROM videos WHERE code=?", (code,)).fetchone()
-        magnet = v["magnet"]
-
-    # Local idempotence guard: do not ask CD2 to accept the same magnet twice.
-    # Failed tasks remain retryable; pending/success are considered accepted.
-    probe_cd2 = CD2Client()
-    probe_dest = probe_cd2.format_dest_folder(
-        target_dest or probe_cd2.default_dest,
-        actor=v["actor_name"] or "", code=v["code"], title=v["title"],
+    return _push_video_download(
+        code,
+        dest_folder=target_dest,
+        custom_magnet=custom_magnet,
+        archive_collection=archive_collection,
     )
-    magnet_identity = CD2Client.magnet_identity(magnet)
-    with get_db() as conn:
-        if magnet_identity:
-            # The old guard was scoped to one video_code. A shared torrent can
-            # therefore appear as several different CNMuse records. Block the
-            # second submission before CD2 sees it and leave both records for
-            # resource/collection review instead of guessing their ownership.
-            shared_rows = conn.execute(
-                """SELECT video_code, magnet, status, id, dest_folder, staging_folder
-                   FROM download_tasks
-                   WHERE video_code != ? AND status IN ('pending','success','running','queued','superseded')""",
-                (v["code"],),
-            ).fetchall()
-            for shared in shared_rows:
-                if CD2Client.magnet_identity(shared["magnet"] if "magnet" in shared.keys() else "") == magnet_identity:
-                    message = f"该磁链已由 [{shared['video_code']}] 提交；未重复推送，请先审核共享资源中的候选文件归属"
-                    log_event("INFO", f"跳过共享磁链推送: [{code}] -> [{shared['video_code']}]", "cd2")
-                    return JSONResponse(status_code=409, content={
-                        "success": False, "duplicate": True, "shared_resource": True,
-                        "transfer_outcome": "shared_resource_review", "status": shared["status"],
-                        "message": message, "error": message,
-                        "dest_folder": shared["dest_folder"] or probe_dest,
-                        "task_id": None,
-                    })
-            shared_videos = conn.execute(
-                "SELECT code, magnet FROM videos WHERE code != ? AND magnet IS NOT NULL AND magnet != ''",
-                (v["code"],),
-            ).fetchall()
-            for shared in shared_videos:
-                if CD2Client.magnet_identity(shared["magnet"]) == magnet_identity:
-                    message = f"该磁链已被 [{shared['code']}] 记录；未重复推送，请先审核是否同片或多合集资源"
-                    log_event("INFO", f"拦截跨番号共享磁链: [{code}] -> [{shared['code']}]", "cd2")
-                    return JSONResponse(status_code=409, content={
-                        "success": False, "duplicate": True, "shared_resource": True,
-                        "transfer_outcome": "shared_resource_review", "status": "known_resource",
-                        "message": message, "error": message, "dest_folder": probe_dest,
-                        "task_id": None,
-                    })
-        conn.create_function('magnet_key', 1, CD2Client.magnet_identity, deterministic=True)
-        duplicate = conn.execute(
-            """SELECT id, status, dest_folder, staging_folder, external_task_id, created_at
-               FROM download_tasks
-               WHERE video_code = ? AND magnet_key(magnet) = ?
-                 AND status IN ('pending', 'success', 'running', 'queued', 'superseded')
-               ORDER BY id DESC LIMIT 1""",
-            (v["code"], magnet_identity),
-        ).fetchone()
-    if duplicate:
-        message = "本地记录显示该影片已提交；如果你已在 CD2 后台删除任务和文件，请到「离线转存」解除本地重复保护"
-        log_event("INFO", f"跳过重复 CD2 推送: [{code}] ({duplicate['status']})，本地任务 #{duplicate['id']} 仍保留", "cd2")
-        return JSONResponse(status_code=409, content={
-            "success": False, "duplicate": True, "is_duplicate": True,
-            "transfer_outcome": "local_protected",
-            "status": duplicate["status"], "message": message,
-            "error": message, "dest_folder": duplicate["dest_folder"] or probe_dest,
-            "task_id": duplicate["external_task_id"],
-        })
-
-    from datetime import datetime
-    now = datetime.now().isoformat()
-    # HTTP and automatic subscription transfers share one durable, atomic
-    # resource reservation before either caller can contact CD2.
-    from app.transfer_intent import reserve_single_transfer
-    try:
-        intent = reserve_single_transfer(
-            dict(v), probe_dest, downloader='cd2_collection' if archive_collection else 'cd2',
-        )
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    if not intent['reserved']:
-        return JSONResponse(status_code=409, content=intent['protection_result'])
-    reservation_id = intent['task_id']
-
-    cd2 = CD2Client()
-    try:
-        push_res = cd2.add_offline_task(
-            magnet=magnet,
-            actor=v["actor_name"] or "",
-            code=v["code"],
-            title=v["title"],
-            dest_folder=target_dest,
-            cover_url=v["cover_url"] or "",
-            publish_time=v["publish_time"] or "",
-            category=v["category"] or "",
-            detail_url=v["detail_url"] or "",
-            staging_override=v["resource_staging_folder"] or None,
-            force_direct=archive_collection,
-            inject_nfo=not archive_collection,
-        )
-    except Exception:
-        with get_db() as conn:
-            conn.execute(
-                "UPDATE download_tasks SET error_message = ?, updated_at = ? WHERE id = ?",
-                ("CD2 提交结果未确认；请先核查远端任务及文件，确认后再解除本地重复保护", datetime.now().isoformat(), reservation_id),
-            )
-            conn.execute("UPDATE videos SET download_status='pending' WHERE code=? AND COALESCE(download_status,'')!='success'", (code,))
-            conn.commit()
-        raise
-
-    now = datetime.now().isoformat()
-    with get_db() as conn:
-        err_val = push_res.get("message") if push_res.get("is_duplicate") else push_res.get("error")
-        conn.execute("""
-            UPDATE download_tasks
-            SET dest_folder = ?, staging_folder = ?, status = ?, error_message = ?,
-                external_task_id = ?, updated_at = ?
-            WHERE id = ?
-        """, (
-            push_res.get("dest_folder") or probe_dest, push_res.get("staging_folder") or None,
-            push_res.get("status") or "failed", err_val, push_res.get("task_id"), now, reservation_id,
-        ))
-        if push_res.get("success"):
-            if archive_collection:
-                conn.execute(
-                    "UPDATE videos SET download_status = 'success', mdc_status = 'collection_archived' WHERE code = ?",
-                    (code,),
-                )
-            else:
-                record_cd2_submission(conn, code, reset_mdc=not bool(push_res.get("already_present")))
-        elif push_res.get("status") == "pending":
-            conn.execute("UPDATE videos SET download_status='pending' WHERE code=? AND COALESCE(download_status,'')!='success'", (code,))
-        else:
-            conn.execute("UPDATE videos SET download_status = 'failed' WHERE code = ?", (code,))
-        conn.commit()
-
-    if push_res.get("success"):
-        if archive_collection:
-            push_res["collection_archived"] = True
-            push_res["message"] = "合集已提交至 CD2 独立归档目录，不会进入 MDC-NG 单片流程"
-        Notifier.send_download_accepted(dict(v), push_res)
-
-    return push_res
 
 @app.post("/api/videos/{code}/archive-detected-collection")
 def archive_detected_collection(code: str, payload: CollectionReviewArchiveModel):
@@ -3471,345 +2959,7 @@ def batch_delete_videos(payload: VideoBatchModel):
         "message": f"已删除 {len(deleted)} 条未转存本地记录，跳过 {len(skipped)} 条",
     }
 
-# ----------------- Download Tasks -----------------
-@app.get("/api/tasks")
-def list_tasks(
-    status: Optional[Literal["active", "pending", "success", "failed", "skipped", "released", "superseded"]] = None,
-    q: Optional[str] = Query(default=None, max_length=100),
-    actor: Optional[str] = Query(default=None, max_length=100),
-    page: int = Query(default=1, ge=1),
-    limit: int = Query(default=50, ge=1, le=100),
-):
-    offset = (page - 1) * limit
-    where_clauses = []
-    params = []
-    if status == "active":
-        # The UI's "排队中" filter is intentionally a single operational
-        # bucket: a task may still be waiting in pending, already queued for
-        # the worker, or currently being submitted.
-        where_clauses.append("status IN ('pending', 'queued', 'running')")
-    elif status:
-        where_clauses.append("status = ?")
-        params.append(status)
-    q_text = q.strip() if isinstance(q, str) else ""
-    actor_text = actor.strip() if isinstance(actor, str) else ""
-    if q_text:
-        query = f"%{q_text}%"
-        where_clauses.append("(video_code LIKE ? OR video_title LIKE ? OR actor_name LIKE ? OR dest_folder LIKE ?)")
-        params.extend([query, query, query, query])
-    if actor_text:
-        where_clauses.append("actor_name = ?")
-        params.append(actor_text)
-
-    where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
-    with get_db() as conn:
-        total = conn.execute(f"SELECT COUNT(*) FROM download_tasks {where_sql}", params).fetchone()[0]
-        rows = conn.execute(
-            f"SELECT * FROM download_tasks {where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
-            params + [limit, offset],
-        ).fetchall()
-
-    return {
-        "tasks": [dict(r) for r in rows],
-        "total": total,
-        "page": page,
-        "limit": limit,
-    }
-
-
-@app.get("/api/tasks/actors")
-def list_task_actors():
-    with get_db() as conn:
-        rows = conn.execute(
-            """SELECT actor_name, COUNT(*) AS task_count
-               FROM download_tasks
-               WHERE actor_name IS NOT NULL AND TRIM(actor_name) != ''
-               GROUP BY actor_name
-               ORDER BY actor_name COLLATE NOCASE ASC"""
-        ).fetchall()
-    return {"actors": [dict(row) for row in rows]}
-
-
-def _validated_task_ids(payload: TaskBatchModel) -> List[int]:
-    ids = sorted({int(task_id) for task_id in payload.ids if int(task_id) > 0})
-    if not ids:
-        raise HTTPException(status_code=422, detail="至少选择一条任务")
-    if len(ids) > 100:
-        raise HTTPException(status_code=422, detail="单次最多操作 100 条任务")
-    return ids
-
-
-@app.post("/api/tasks/batch-release")
-def release_tasks_batch(payload: TaskBatchModel):
-    """Release local CD2 idempotence locks in one explicit, auditable action."""
-    ids = _validated_task_ids(payload)
-    now = datetime.now().isoformat()
-    released_codes = set()
-    released_count = 0
-    with get_db() as conn:
-        placeholders = ",".join("?" for _ in ids)
-        rows = conn.execute(
-            f"SELECT id, video_code, magnet, status FROM download_tasks WHERE id IN ({placeholders})",
-            ids,
-        ).fetchall()
-        if not rows:
-            raise HTTPException(status_code=404, detail="未找到可操作的任务")
-        active_rows = [row for row in rows if row["status"] in ("pending", "queued", "running", "success")]
-        if not active_rows:
-            raise HTTPException(status_code=409, detail="所选任务没有可解除的 CD2 提交保护")
-
-        groups = {(row["video_code"], row["magnet"]) for row in active_rows}
-        for video_code, magnet in groups:
-            changed = conn.execute(
-                """UPDATE download_tasks
-                   SET status = 'released',
-                       error_message = ?,
-                       updated_at = ?
-                   WHERE video_code = ? AND magnet = ?
-                     AND status IN ('pending', 'queued', 'running', 'success')""",
-                ("用户确认 CD2 任务及文件已删除；已解除本地重复保护，可重新提交", now, video_code, magnet),
-            ).rowcount
-            released_count += changed
-            released_codes.add(video_code)
-            remaining = conn.execute(
-                """SELECT 1 FROM download_tasks
-                   WHERE video_code = ? AND magnet = ?
-                     AND status IN ('pending', 'queued', 'running', 'success')
-                   LIMIT 1""",
-                (video_code, magnet),
-            ).fetchone()
-            if not remaining:
-                conn.execute(
-                    "UPDATE videos SET download_status = 'pending' WHERE code = ? AND download_status = 'success'",
-                    (video_code,),
-                )
-        conn.commit()
-
-    log_event("WARNING", f"批量解除 CD2 本地重复保护: {', '.join(sorted(released_codes))}，共 {released_count} 条记录", "cd2")
-    return {"success": True, "released_count": released_count, "message": f"已解除 {released_count} 条本地重复保护，可重新提交"}
-
-
-@app.delete("/api/tasks/batch-delete")
-def delete_tasks_batch(payload: TaskBatchModel):
-    """Delete local task history only; never deletes remote CD2 tasks or files."""
-    ids = _validated_task_ids(payload)
-    with get_db() as conn:
-        placeholders = ",".join("?" for _ in ids)
-        rows = conn.execute(
-            f"SELECT id, video_code, status FROM download_tasks WHERE id IN ({placeholders})",
-            ids,
-        ).fetchall()
-        if not rows:
-            raise HTTPException(status_code=404, detail="未找到可删除的任务记录")
-        protected = [row for row in rows if row["status"] in ("pending", "queued", "running", "success", "superseded")]
-        if protected:
-            codes = sorted({row["video_code"] for row in protected})
-            raise HTTPException(
-                status_code=409,
-                detail=f"所选任务包含仍受保护的提交记录（{', '.join(codes)}）；请先确认 CD2 已删除并解除本地保护",
-            )
-        conn.execute(f"DELETE FROM download_tasks WHERE id IN ({placeholders})", ids)
-        deleted = conn.execute("SELECT changes()").fetchone()[0]
-        conn.commit()
-
-    log_event("INFO", f"批量删除本地转存记录: {deleted} 条；未操作 CD2 远端任务或文件", "cd2")
-    return {"success": True, "deleted_count": int(deleted), "message": f"已删除 {deleted} 条本地任务记录（未操作 CD2 文件）"}
-
-
-@app.post("/api/tasks/{task_id}/release")
-def release_task(task_id: int):
-    """Release a stale local CD2 idempotence lock after the user verified remote deletion.
-
-    CNMuse deliberately cannot infer that a task/file was deleted manually in the
-    CD2 console. This explicit action preserves the audit row while allowing a
-    later sync or manual push to submit the magnet again.
-    """
-    now = datetime.now().isoformat()
-    with get_db() as conn:
-        task = conn.execute("SELECT * FROM download_tasks WHERE id = ?", (task_id,)).fetchone()
-        if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        if task["status"] not in ("pending", "queued", "running", "success"):
-            raise HTTPException(status_code=409, detail="该任务当前没有可解除的 CD2 提交保护")
-
-        changed = conn.execute(
-            """UPDATE download_tasks
-               SET status = 'released',
-                   error_message = ?,
-                   updated_at = ?
-               WHERE video_code = ? AND magnet = ?
-                 AND status IN ('pending', 'queued', 'running', 'success')""",
-            ("用户确认 CD2 任务及文件已删除；已解除本地重复保护，可重新提交", now,
-             task["video_code"], task["magnet"]),
-        ).rowcount
-        remaining_active = conn.execute(
-            """SELECT 1 FROM download_tasks
-               WHERE video_code = ? AND magnet = ?
-                 AND status IN ('pending', 'queued', 'running', 'success')
-               LIMIT 1""",
-            (task["video_code"], task["magnet"]),
-        ).fetchone()
-        if not remaining_active:
-            conn.execute(
-                "UPDATE videos SET download_status = 'pending' WHERE code = ? AND download_status = 'success'",
-                (task["video_code"],),
-            )
-        conn.commit()
-
-    log_event(
-        "WARNING",
-        f"已解除 CD2 本地重复保护: [{task['video_code']}]，影响 {changed} 条本地记录；请确认远端任务和文件确已删除",
-        "cd2",
-    )
-    return {
-        "success": True,
-        "released_count": changed,
-        "message": f"已解除 [{task['video_code']}] 的本地重复保护，可重新提交 CD2",
-    }
-
-
-@app.post("/api/tasks/{task_id}/retry")
-def retry_task(task_id: int):
-    with get_db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        task_row = conn.execute("SELECT * FROM download_tasks WHERE id = ?", (task_id,)).fetchone()
-        task = dict(task_row) if task_row else None
-        video_row = conn.execute(
-            "SELECT * FROM videos WHERE code = ?", (task["video_code"],)
-        ).fetchone() if task else None
-        video = dict(video_row) if video_row else None
-
-        if not task:
-            raise HTTPException(status_code=404, detail="任务不存在")
-        member = conn.execute('SELECT link_id FROM video_resource_members WHERE video_code=? AND task_id=?', (task['video_code'], task_id)).fetchone()
-        if task['status'] == 'superseded' or (not member and video and CD2Client.magnet_identity(task['magnet']) != CD2Client.magnet_identity(video['magnet'])):
-            raise HTTPException(409, "影片资源已经更换，不能重试旧资源任务；请从当前影片发起转存")
-        if task['status'] in ('pending','queued','running','success'):
-            raise HTTPException(409, "该任务仍在排队或已被接受，不能重复提交")
-        if member:
-            link_id = member['link_id']
-        else:
-            link_id = None
-        # Reserve before leaving SQLite, including retries started outside the
-        # worker. Replacement sees pending and must wait for this RPC to finish.
-        if not member:
-            conn.execute("UPDATE download_tasks SET status='pending',updated_at=? WHERE id=?", (datetime.now().isoformat(),task_id))
-
-    if link_id is not None:
-        from app.source_resources import submit_resources
-        try:
-            return submit_resources(task['video_code'], retry_failed=True, only_link_id=link_id)
-        except ValueError as exc:
-            raise HTTPException(409, str(exc)) from exc
-
-    cd2 = CD2Client()
-    stage = (video or {}).get('resource_staging_folder') or task['staging_folder'] or None
-    try:
-        push_res = cd2.add_offline_task(
-            magnet=task["magnet"], actor=task["actor_name"] or "",
-            code=task["video_code"] or "", title=task["video_title"] or "",
-            dest_folder=task["dest_folder"], staging_override=stage, force_direct=not bool(stage)
-        )
-    except Exception:
-        with get_db() as conn:
-            conn.execute("UPDATE download_tasks SET error_message=?,updated_at=? WHERE id=? AND status='pending'",
-                         ("CD2 提交结果未确认；请先核查远端任务及文件，本地预留保护保留", datetime.now().isoformat(), task_id))
-            conn.execute("UPDATE videos SET download_status='pending' WHERE code=? AND COALESCE(download_status,'')!='success'", (task['video_code'],))
-        raise
-
-    now = datetime.now().isoformat()
-    with get_db() as conn:
-        conn.execute("""
-        UPDATE download_tasks SET
-            status = ?,
-            error_message = ?,
-            external_task_id = ?,
-            dest_folder = ?,
-            staging_folder = ?,
-            updated_at = ?
-        WHERE id = ?
-        """, (
-            push_res.get("status"), push_res.get("error"), push_res.get("task_id"),
-            push_res.get("dest_folder") or task.get("dest_folder"),
-            push_res.get("staging_folder") or task.get("staging_folder"),
-            now, task_id,
-        ))
-        if push_res.get("success"):
-            record_cd2_submission(conn, task["video_code"], reset_mdc=not bool(push_res.get("already_present")))
-        elif push_res.get("status") == "pending":
-            conn.execute("UPDATE videos SET download_status='pending' WHERE code=? AND COALESCE(download_status,'')!='success'", (task['video_code'],))
-        conn.commit()
-
-    if push_res.get("success"):
-        notification_video = video or {
-            "code": task.get("video_code") or "",
-            "title": task.get("video_title") or task.get("video_code") or "未命名作品",
-            "actor_name": task.get("actor_name") or "",
-            "magnet": task.get("magnet") or "",
-        }
-        Notifier.send_download_accepted(notification_video, push_res)
-
-    return push_res
-
-# ----------------- Local Account -----------------
-@app.get("/api/account")
-def get_account_api():
-    account = current_control_account()
-    return {
-        "username": account["username"],
-        "credential_source": account["source"],
-        "password_min_length": 16,
-    }
-
-
-@app.post("/api/account/credentials")
-def update_account_credentials(payload: CredentialUpdateModel):
-    if payload.new_password != payload.confirm_password:
-        raise HTTPException(status_code=422, detail="两次输入的新密码不一致")
-    try:
-        update_control_credentials(payload.current_password, payload.new_username, payload.new_password)
-    except PermissionError as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    log_event("INFO", "控制台登录账号已更新，旧会话已全部失效", "security")
-    response = JSONResponse({
-        "success": True,
-        "message": "登录账号已更新，请使用新账号重新登录",
-        "username": current_control_account()["username"],
-        "reauthenticate": True,
-    })
-    response.delete_cookie(SESSION_COOKIE_NAME, path="/", httponly=True, samesite="lax")
-    return response
-
-
-# ----------------- Settings & Service Testing -----------------
-class TestNetworkModel(BaseModel):
-    base_url: Optional[str] = None
-    proxy: Optional[str] = None
-    direct: bool = False
-
-
-@app.post("/api/settings/test-network")
-def test_network_connection(payload: TestNetworkModel):
-    from app.network_proxy import test_source_connection
-    current = get_all_settings()
-    overrides = {key: getattr(payload, key) for key in ("base_url", "proxy")
-                 if key in payload.model_fields_set}
-    try:
-        normalized = validate_settings_update(
-            current, overrides, set(DEFAULT_SETTINGS), SECRET_SETTING_KEYS
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return test_source_connection(normalized["base_url"], normalized["proxy"], direct=payload.direct)
-
-
-
-@app.get("/api/settings")
-def get_settings_api():
-    return get_public_settings()
-
+# ----------------- Settings Update -----------------
 @app.post("/api/settings")
 def update_settings_api(payload: SettingsUpdateModel):
     current = get_all_settings()
@@ -3846,119 +2996,6 @@ def update_settings_api(payload: SettingsUpdateModel):
         )
     start_scheduler()
     return {"success": True, "settings": get_public_settings(), "source_urls_normalized": normalized_count}
-
-
-def _normalize_stored_source_urls(base_url: str, aliases: str = "") -> int:
-    changed = 0
-    with get_db() as conn:
-        for table, column in (("actors", "tag_url"), ("videos", "detail_url")):
-            rows = conn.execute(f"SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL AND {column} != ''").fetchall()
-            for row in rows:
-                old = row[column]
-                new = canonical_source_url(old, base_url, aliases)
-                if new != old:
-                    conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (new, row["id"]))
-                    changed += 1
-        conn.commit()
-    if changed:
-        log_event("INFO", f"来源域名切换完成，规范化 {changed} 条历史链接", "source")
-    return changed
-
-
-@app.post("/api/source-urls/normalize")
-def normalize_source_urls():
-    settings = get_all_settings()
-    count = _normalize_stored_source_urls(settings["base_url"], settings.get("source_url_aliases", ""))
-    return {"success": True, "normalized": count, "message": f"已规范化 {count} 条历史来源链接"}
-
-@app.post("/api/services/test-cd2")
-def test_cd2_service():
-    client = CD2Client()
-    return client.test_connection()
-
-@app.post("/api/services/test-notification")
-def test_notification_legacy():
-    return Notifier.send_test_notification()
-
-# ----------------- Logs -----------------
-@app.get("/api/logs")
-def get_logs(
-    response: Response,
-    limit: int = Query(default=100, ge=1, le=500),
-    level: Optional[str] = Query(default=None, max_length=20),
-    module: Optional[str] = Query(default=None, max_length=40),
-    q: Optional[str] = Query(default=None, max_length=150),
-    include_legacy: bool = False,
-    after_id: Optional[int] = Query(default=None, ge=0),
-):
-    clauses = []
-    params: list[Any] = []
-    if level and level.lower() != "all":
-        clauses.append("level = ?")
-        params.append(level.upper())
-    if module and module.lower() != "all":
-        clauses.append("module = ?")
-        params.append(module.lower())
-    if q and q.strip():
-        clauses.append("message LIKE ?")
-        params.append(f"%{q.strip()}%")
-    if not include_legacy:
-        clauses.append("message NOT LIKE '%SSH%' AND message NOT LIKE '%docker%' AND message NOT LIKE '%url.txt%'")
-    with get_db() as conn:
-        # The horizon and rows must come from one snapshot, even when retention
-        # or a log write runs concurrently. These endpoints use the integer PK.
-        conn.execute("BEGIN")
-        first = conn.execute("SELECT id FROM system_logs ORDER BY id LIMIT 1").fetchone()
-        last = conn.execute("SELECT id FROM system_logs ORDER BY id DESC LIMIT 1").fetchone()
-        first_id, last_id = (first[0] if first else 0), (last[0] if last else 0)
-        reset = after_id is not None and after_id > last_id
-        if after_id is not None and not reset:
-            clauses.append("id > ?")
-            params.append(after_id)
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        rows = conn.execute(f"SELECT * FROM system_logs{where} ORDER BY id DESC LIMIT ?", params + [limit]).fetchall()
-    # Keep the array response for existing clients. The global cursor advances
-    # even if the newest messages are excluded by a filter.
-    response.headers.update({
-        "Cache-Control": "no-store",
-        "X-Log-First-Id": str(first_id),
-        "X-Log-Last-Id": str(last_id),
-        "X-Log-Reset": "true" if reset else "false",
-    })
-    return [dict(r) for r in rows]
-
-@app.delete("/api/logs")
-def clear_logs():
-    with get_db() as conn:
-        conn.execute("DELETE FROM system_logs")
-        conn.commit()
-    return {"success": True}
-
-
-# ----------------- Durable Background Jobs -----------------
-@app.get("/api/jobs")
-def get_jobs(limit: int = Query(default=50, ge=1, le=200)):
-    return {"jobs": list_background_jobs(limit), "summary": get_background_job_summary()}
-
-
-@app.get("/api/jobs/{job_id}")
-def get_job_status(job_id: int):
-    job = get_background_job_status(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="后台任务不存在")
-    return job
-
-
-@app.post("/api/jobs/{job_id}/retry")
-def retry_job(job_id: int):
-    try:
-        result = retry_background_job(job_id)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    log_event("INFO", f"后台任务 #{job_id} 已由控制台手动重新排队", "jobs")
-    return {"success": True, **result}
 
 
 # ----------------- Image Proxy -----------------
@@ -4056,67 +3093,7 @@ def get_video_nfo(code: str):
         headers={'Content-Disposition': f'attachment; filename="{safe_filename}.nfo"'},
     )
 
-# ----------------- Emby -----------------
-@app.post("/api/emby/test")
-def test_emby():
-    from app.emby_client import EmbyClient
-    client = EmbyClient()
-    return client.test_connection()
-
-@app.post("/api/emby/sync")
-def sync_emby():
-    job = enqueue_background_job("emby_sync", dedupe_key="emby_sync")
-    return {
-        "success": True,
-        "queued": True,
-        "job_id": job["id"],
-        "duplicate": job["duplicate"],
-        "message": "Emby 全量入库比对已进入任务队列",
-    }
-
-@app.get("/api/emby/status")
-def get_emby_status():
-    from app.emby_client import EmbyClient
-    client = EmbyClient()
-    with get_db() as conn:
-        in_emby_count = conn.execute("SELECT COUNT(*) FROM videos WHERE in_emby = 1").fetchone()[0]
-        total_videos = conn.execute("SELECT COUNT(*) FROM videos").fetchone()[0]
-    return {
-        "is_configured": client.is_configured(),
-        "enabled": get_setting("emby_enabled", "false").lower() == "true",
-        "auto_sync": get_setting("emby_auto_sync", "true").lower() == "true",
-        "server_url": client.server_url,
-        "in_emby_count": in_emby_count,
-        "total_videos": total_videos
-    }
-
-# ----------------- Notifications -----------------
-@app.post("/api/settings/test-notification")
-def test_notification():
-    from app.notifier import Notifier
-    return Notifier.send_test_notification()
-
-# ----------------- MDC-NG 刮削器联动与 Webhook -----------------
-@app.post("/api/mdcng/test-bridge")
-def test_mdcng_bridge():
-    return JSONResponse(status_code=410, content={"success": False, "error": "已改为目录监控协作，不再直连或测试 Docker/SSH 桥梁"})
-
-@app.post("/api/videos/{code}/trigger-mdc")
-def trigger_mdc_manual(code: str):
-    return JSONResponse(status_code=410, content={"success": False, "error": "不能从 CNMuse 确认 MDC-NG 刮削。请在 MDC-NG 中配置目录监控，并以真实回调确认状态"})
-
-class TestMDCModel(BaseModel):
-    server_url: Optional[str] = None
-    api_key: Optional[str] = None
-
-@app.post("/api/mdcng/test")
-def test_mdcng_connection(payload: Optional[TestMDCModel] = None):
-    from app.mdc_client import MDCClient
-    url = payload.server_url if payload and payload.server_url else None
-    key = payload.api_key if payload and payload.api_key else None
-    client = MDCClient(server_url=url, api_key=key)
-    return client.test_connection()
-
+# ----------------- MDC-NG Webhook -----------------
 @app.post("/api/webhook/mdcng")
 async def mdcng_webhook_callback(request: Request):
     """Accept authenticated, explicit MDC-NG results for known videos only."""
@@ -4333,102 +3310,4 @@ async def mdcng_webhook_callback(request: Request):
         "job_id": job["id"],
         "duplicate": job["duplicate"],
         "message": f"已记录失败回调，洗版兜底任务 #{job['id']} 已排队",
-    }
-
-
-# ----------------- MCP & AI 对话协同 -----------------
-@app.get("/api/mcp/info")
-def get_mcp_info(request: Request):
-    """Metadata, connection guide, and client templates for the desktop MCP adapter."""
-    host_header = request.headers.get("host", "127.0.0.1:8000")
-    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "http"
-    base_url = f"{proto}://{host_header}"
-    repo_root = str(pathlib.Path(__file__).resolve().parent.parent)
-    server_script = os.path.join(repo_root, "cnmuse_mcp.py")
-    env_file = os.path.join(repo_root, ".mcp.env")
-    env_example = os.path.join(repo_root, ".mcp.env.example")
-    skill_file = os.path.join(repo_root, ".agents", "skills", "cnmuse", "SKILL.md")
-    eval_file = os.path.join(repo_root, "tests", "fixtures", "cnmuse_mcp_evaluation.xml")
-
-    venv_mcp = os.path.join(repo_root, ".venv-mcp", "bin", "python")
-    venv_local = os.path.join(repo_root, ".venv", "bin", "python")
-    if os.path.isfile(venv_mcp):
-        chosen_python = venv_mcp
-    elif os.path.isfile(venv_local):
-        chosen_python = venv_local
-    else:
-        chosen_python = sys.executable or "python3"
-
-    mcp_installed = bool(importlib.util.find_spec("mcp"))
-    env_exists = os.path.isfile(env_file)
-    target_env = env_file if env_exists else env_example
-
-    codex_toml = f'''[mcp_servers.cnmuse]
-command = "{chosen_python}"
-args = ["{server_script}", "--env-file", "{target_env}"]
-startup_timeout_sec = 30
-tool_timeout_sec = 60
-'''
-
-    claude_json = json.dumps({
-        "mcpServers": {
-            "cnmuse": {
-                "command": chosen_python,
-                "args": [server_script, "--env-file", target_env]
-            }
-        }
-    }, indent=2, ensure_ascii=False)
-
-    return {
-        "status": "ready",
-        "app_version": APP_VERSION,
-        "base_url": base_url,
-        "repo_root": repo_root,
-        "server_script": server_script,
-        "env_file": env_file,
-        "env_configured": env_exists,
-        "mcp_installed": mcp_installed,
-        "skill_installed": os.path.isfile(skill_file),
-        "evaluation_fixture_ready": os.path.isfile(eval_file),
-        "credential_configured": control_credentials_configured(),
-        "tools_count": 8,
-        "read_tools_count": 7,
-        "optional_scan_tool": "cnmuse_scan_actor",
-        "codex_toml": codex_toml,
-        "claude_json": claude_json,
-    }
-
-
-@app.post("/api/mcp/test")
-def test_mcp_service():
-    """Verify local files, dependencies, and API accessibility for MCP."""
-    repo_root = pathlib.Path(__file__).resolve().parent.parent
-    server_script = repo_root / "cnmuse_mcp.py"
-    skill_file = repo_root / ".agents" / "skills" / "cnmuse" / "SKILL.md"
-    mcp_installed = bool(importlib.util.find_spec("mcp"))
-
-    issues = []
-    if not server_script.is_file():
-        issues.append("未找到 cnmuse_mcp.py 适配器文件")
-    if not skill_file.is_file():
-        issues.append("未找到 .agents/skills/cnmuse/SKILL.md 技能文件")
-    if not mcp_installed:
-        issues.append("当前 Python 环境未安装 mcp 库（可执行 pip install -r requirements-mcp.txt 安装）")
-
-    if issues:
-        return {
-            "success": False,
-            "connected": False,
-            "message": "；".join(issues),
-            "mcp_installed": mcp_installed,
-            "script_exists": server_script.is_file(),
-            "skill_exists": skill_file.is_file(),
-        }
-    return {
-        "success": True,
-        "connected": True,
-        "message": "CNMuse MCP 适配器、依赖库与配套 Skill 均已就绪，随时可通过 stdio 启动连接",
-        "mcp_installed": True,
-        "script_exists": True,
-        "skill_exists": True,
     }

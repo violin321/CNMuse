@@ -81,7 +81,7 @@ class MDCBridge:
             code = v["code"]
             slot = try_acquire_publish_slot(code)
             if not slot.get("acquired"):
-                from app.scheduler import request_publish_wakeup
+                from app.coordination import request_publish_wakeup
                 request_publish_wakeup(slot.get("remaining_seconds") or 1)
                 notice = (slot.get("reason"), slot.get("owner_code"), slot.get("remaining_seconds"))
                 if notice != MDCBridge._last_gate_notice:

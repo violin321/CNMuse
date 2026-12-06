@@ -4,24 +4,8 @@ import json
 import logging
 import re
 
-from app.database import get_db
-
-
-def init_schema(conn):
-    existing = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_notifications'").fetchone()
-    conn.execute("""CREATE TABLE IF NOT EXISTS app_notifications (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        event_type TEXT NOT NULL, level TEXT NOT NULL, title TEXT NOT NULL,
-        content TEXT NOT NULL, video_code TEXT NOT NULL DEFAULT '', job_id INTEGER,
-        dedupe_key TEXT UNIQUE, created_at TEXT NOT NULL, read_at TEXT, deleted_at TEXT
-    )""")
-    columns = {row[1] for row in conn.execute('PRAGMA table_info(app_notifications)')}
-    if 'deleted_at' not in columns:
-        conn.execute('ALTER TABLE app_notifications ADD COLUMN deleted_at TEXT')
-    conn.execute('CREATE INDEX IF NOT EXISTS idx_notifications_unread ON app_notifications(read_at,id DESC)')
-    conn.execute('CREATE INDEX IF NOT EXISTS idx_notifications_visible ON app_notifications(deleted_at,read_at,id DESC)')
-    if not existing:
-        _seed_pending(conn)
+from app.database import get_db, register_job_result_hook
+from app.schema import init_notification_schema as init_schema
 
 
 def _text(value, limit):
@@ -168,3 +152,6 @@ def record_job_result(conn, job, success, result, error):
     detail = f"任务类型：{job['job_type']}\n"+(str(error or '') if not success else '任务已执行，仍有资源需要核查；请查看任务结果。')
     record(conn, f"后台任务{'失败' if not success else '待核查'}：#{job['id']}", detail,
            event_type='job_failed' if not success else 'job_review', code=code, job_id=job['id'])
+
+
+register_job_result_hook(record_job_result)

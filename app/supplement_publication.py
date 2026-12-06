@@ -29,28 +29,7 @@ def _hash(value):
     return hashlib.sha256(_dump(value).encode()).hexdigest()
 
 
-def init_schema(conn):
-    conn.executescript('''
-    CREATE TABLE IF NOT EXISTS supplement_publications (
-        id TEXT PRIMARY KEY,
-        video_id INTEGER NOT NULL REFERENCES videos(id),
-        batch_id INTEGER NOT NULL REFERENCES supplement_batches(id),
-        request_key TEXT NOT NULL UNIQUE,
-        revision TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        layout TEXT NOT NULL,
-        state TEXT NOT NULL DEFAULT 'draft',
-        manifest TEXT NOT NULL,
-        journal TEXT NOT NULL DEFAULT '{}',
-        job_id INTEGER,
-        error TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_supplement_publication_video ON supplement_publications(video_id,created_at);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_supplement_publication_active ON supplement_publications(video_id)
-      WHERE state IN ('queued','publishing','needs_review');
-    ''')
+from app.schema import init_supplement_publication_schema as init_schema
 
 
 def _row(conn, code, publication_id):
@@ -465,9 +444,8 @@ def execute(code, publication_id):
     from app.published_file_ops import publish_files
     from app.published_resource_swap import replace_files
     from app.publication_sidecars import publish_sidecars, validate_sidecars
-    from app.jobs import PublishSlotBusy
-    from app.scheduler import _bridge_lock
-    if not _bridge_lock.acquire(blocking=False):
+    from app.coordination import BRIDGE_LOCK, PublishSlotBusy
+    if not BRIDGE_LOCK.acquire(blocking=False):
         raise PublishSlotBusy({'reason': 'active'})
     try:
         with get_db() as conn:
@@ -514,7 +492,7 @@ def execute(code, publication_id):
         _stop_publication(publication_id, '发布中断，请核查发布记录；不会自动重放文件写入')
         raise
     finally:
-        _bridge_lock.release()
+        BRIDGE_LOCK.release()
 
 
 def reconcile_library(conn, items):
