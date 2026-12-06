@@ -107,9 +107,15 @@
 .gr-footer-actions { display: flex; align-items: center; gap: 8px; }
 .intake-group-review button:disabled { opacity: .5; }
 @media (max-width: 600px) {
-  .intake-row:has(.intake-group-entry), .intake-row:has(.intake-row-cta) { flex-wrap: wrap; }
-  .intake-group-entry, .intake-row-cta { margin: -4px 12px 10px 26px; }
-  .intake-row:has(.intake-group-entry) .intake-row-main, .intake-row:has(.intake-row-cta) .intake-row-main { flex-basis: calc(100% - 40px); }
+  .intake-row:has(.intake-group-entry), .intake-row:has(.intake-row-cta) { flex-wrap: wrap; row-gap: 0; }
+  .intake-row:has(.intake-group-entry) .intake-row-main, .intake-row:has(.intake-row-cta) .intake-row-main { flex: 1 1 100%; padding-bottom: 8px; }
+  .intake-row:has(> input[type=checkbox]):has(.intake-group-entry) .intake-row-main,
+  .intake-row:has(> input[type=checkbox]):has(.intake-row-cta) .intake-row-main { flex-basis: calc(100% - 26px); }
+  .intake-group-entry, .intake-row-cta { margin: 0 12px 12px 0; min-height: 34px; padding: 4px 12px; }
+  .intake-row:has(> input[type=checkbox]) .intake-group-entry,
+  .intake-row:has(> input[type=checkbox]) .intake-row-cta { margin-left: 26px; }
+  .gr-works-grid { grid-template-columns: 1fr; }
+  .gr-card-head { flex-wrap: wrap; }
 }
 [data-theme="cinema"] .intake-primary { color: var(--bg-app); }
 .intake-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px; margin-top: 10px; }
@@ -305,9 +311,9 @@
   .intake-reminder > i { display: none; }
   .intake-reminder > b { font-size: var(--ui-font-meta); }
   .intake-overview { padding: 12px; }
-  .intake-heading { gap: 8px; align-items: flex-start; }
-  .intake-heading p { max-width: 20ch; }
-  .intake-heading-actions { gap: 6px; }
+  .intake-heading { flex-direction: column; align-items: stretch; gap: 10px; }
+  .intake-heading p { max-width: none; }
+  .intake-heading-actions { gap: 6px; flex-wrap: wrap; }
   .intake .cn-control { min-height: 40px; }
   .intake-icon-button { width: 40px; }
   .intake-summary { gap: 4px; margin-top: 12px; }
@@ -428,6 +434,22 @@
 .attribution-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 20px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--intake-line); }
 .attribution-fallback-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .attribution-link-btn { background: none; border: none; padding: 0; font-size: 12px; color: var(--accent-primary); text-decoration: underline; cursor: pointer; }
+@media (max-width: 639px) {
+  .attribution-dialog { max-height: 92dvh; }
+  .attribution-header { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 14px; }
+  .attribution-header-main { width: 100%; gap: 10px; }
+  .attribution-cover-btn { width: 72px; height: 50px; border-radius: 8px; }
+  .attribution-cover-placeholder { width: 52px; height: 42px; border-radius: 8px; }
+  .attribution-header h2 { font-size: 15px; }
+  .attribution-subtitle { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .attribution-header-actions { width: 100%; justify-content: flex-end; padding-top: 8px; border-top: 1px solid var(--border-row); }
+  .attribution-tabs { padding: 8px 14px; scrollbar-width: none; -ms-overflow-style: none; }
+  .attribution-tabs::-webkit-scrollbar { display: none; }
+  .attribution-body { padding: 12px 14px; gap: 12px; }
+  .attribution-file-top, .attribution-order-row { flex-wrap: wrap; }
+  .attribution-footer { padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
+  .attribution-footer-right { width: 100%; justify-content: space-between; }
+}
 
 /* Unified Issue & Probe Evidence Inspector (Phase 3). */
 .intake-inspector { margin: 12px 0; padding: 12px; border-radius: 12px; border: 1px solid var(--intake-line); display: flex; flex-direction: column; gap: 8px; }
@@ -496,8 +518,12 @@
 .wiki-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: var(--ui-font-control); line-height: 1.65; color: var(--text-primary); }
 .wiki-lightbox-caption { margin: 0; color: #f1f5f9; font-size: var(--ui-font-control); text-align: center; max-width: 72ch; }
 @media (max-width: 720px) {
+  .wiki-header { padding: 12px 14px; }
+  .wiki-header > button { flex-shrink: 0; }
+  .wiki-search-bar { padding: 8px 14px; }
   .wiki-shell { grid-template-columns: 1fr; }
-  .wiki-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--intake-line); padding: 8px 12px; gap: 6px; }
+  .wiki-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--intake-line); padding: 8px 12px; gap: 6px; scrollbar-width: none; -ms-overflow-style: none; }
+  .wiki-nav::-webkit-scrollbar { display: none; }
   .wiki-nav-btn { width: auto; white-space: nowrap; flex: none; min-height: 34px; padding: 6px 10px; }
-  .wiki-content { padding: 14px; }
+  .wiki-content { padding: 14px 14px max(20px, env(safe-area-inset-bottom)); }
 }

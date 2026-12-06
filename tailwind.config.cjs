@@ -1,6 +1,6 @@
 module.exports = {
   darkMode: 'class',
-  content: ['./app/templates/*.html', './app/static/app.js'],
+  content: ['./app/templates/*.html', './app/static/*.js', '!./app/static/vue.global.prod.js'],
   theme: {
     extend: {
       fontFamily: {
