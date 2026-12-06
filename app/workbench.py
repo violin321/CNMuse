@@ -255,6 +255,28 @@ def workbench_detail(code: str):
                FROM staging_probes WHERE video_id=? AND task_id=? LIMIT 1""",
             (row['id'], latest_task_id),
         ).fetchone()
+        covered_by_candidates = []
+        if not item.get('in_emby') and item.get('mdc_status') != 'duplicate_covered':
+            from app.media_rules import magnet_identity
+            own_id = magnet_identity(item.get('magnet') or '')
+            if own_id:
+                for sib in conn.execute(
+                    """SELECT code, title, actor_name, cover_url, in_emby, mdc_status, magnet
+                       FROM videos
+                       WHERE lower(code) != lower(?)
+                         AND (in_emby = 1 OR mdc_status = 'success')
+                         AND magnet IS NOT NULL AND magnet != ''
+                       ORDER BY in_emby DESC, code ASC""",
+                    (code,),
+                ):
+                    if magnet_identity(sib['magnet'] or '') == own_id:
+                        covered_by_candidates.append({
+                            'code': sib['code'],
+                            'title': sib['title'] or '',
+                            'actor_name': sib['actor_name'] or '',
+                            'cover_url': sib['cover_url'] or '',
+                            'in_emby': bool(sib['in_emby']),
+                        })
     return dict(
         video=item,
         actors=actors,
@@ -263,6 +285,7 @@ def workbench_detail(code: str):
         candidates=candidates,
         ngi_publication=dict(ngi_row) if ngi_row else None,
         staging_probe=dict(probe_row) if probe_row else None,
+        covered_by_candidates=covered_by_candidates,
         history_limit=30,
         snapshot_at=datetime.now().isoformat(timespec='seconds'),
     )

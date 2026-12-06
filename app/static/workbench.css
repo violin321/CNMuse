@@ -440,3 +440,13 @@
 .intake-inspector-state.warn { color: var(--accent-amber); }
 .intake-inspector-meta { margin: 0; font-size: var(--ui-font-meta); color: var(--text-secondary); line-height: 1.5; word-break: break-all; }
 .intake-inspector-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+.intake-duplicate-card {
+  margin: 0 0 12px; padding: 11px 12px; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-green) 36%, var(--intake-line));
+  background: color-mix(in srgb, var(--accent-green) 7%, var(--bg-card));
+  display: flex; flex-direction: column; gap: 6px;
+}
+.intake-duplicate-head { display: flex; align-items: center; gap: 6px; font-size: var(--ui-font-control); color: var(--text-primary); }
+.intake-duplicate-head i { color: var(--accent-green); font-size: 15px; }
+.intake-duplicate-card p { margin: 0; font-size: var(--ui-font-meta); color: var(--text-secondary); line-height: 1.55; }
+.intake-duplicate-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 2px; }

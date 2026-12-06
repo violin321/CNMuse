@@ -521,6 +521,8 @@ def init_db():
             cursor.execute("ALTER TABLE videos ADD COLUMN mdc_override_url TEXT;")
         if "mdc_override_saved_at" not in video_cols:
             cursor.execute("ALTER TABLE videos ADD COLUMN mdc_override_saved_at TEXT;")
+        if "duplicate_of_code" not in video_cols:
+            cursor.execute("ALTER TABLE videos ADD COLUMN duplicate_of_code TEXT DEFAULT '';")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_videos_mdc_parser_code ON videos(mdc_parser_code);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_videos_emby ON videos(in_emby);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_videos_media_type ON videos(media_type);")

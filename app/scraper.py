@@ -957,8 +957,8 @@ class MadouScraper:
                 # Replacement transfer is queued explicitly and uses a new staging
                 # generation. Never submit stale source data through this legacy path.
                 with get_db() as conn:
-                    replacement_managed = conn.execute("SELECT resource_staging_folder FROM videos WHERE code=?", (video_info["code"],)).fetchone()
-                if replacement_managed and replacement_managed["resource_staging_folder"]:
+                    managed_row = conn.execute("SELECT resource_staging_folder, mdc_status FROM videos WHERE code=?", (video_info["code"],)).fetchone()
+                if managed_row and (managed_row["resource_staging_folder"] or managed_row["mdc_status"] == "duplicate_covered"):
                     continue
                 if auto_push and date_eligible and attribution_eligible and (not is_collection or multi_source) and video_info.get("magnet"):
                     if automatic_push:

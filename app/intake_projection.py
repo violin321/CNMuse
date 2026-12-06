@@ -47,6 +47,7 @@ STAGES = [
     ('awaiting_supplement_emby', '补充内容待入库核验', 'processing', '补充文件已有发布记录，尚未由 Emby 对账确认。', '等待媒体库对账，或在系统设置中立即执行。'),
     ('awaiting_emby', '待 Emby 入库', 'processing', '刮削环节已有完成记录，尚未由媒体库对账确认入库。', '等待定时媒体库对账，或在系统设置中立即执行。'),
     ('archived', '已归档合集', 'done', '合集走独立归档流程，不作为普通单片自动刮削。', '可在影视片库中查看合集。'),
+    ('duplicate_covered', '重复条目（已收录）', 'done', '已确认为同磁链重复建档，实际影片已由另一条目收录，不再自动转存或刮削。', '如需恢复独立处理，可在底部「校正与维护」中取消重复标记。'),
     ('complete', '已入库', 'done', '当前本地快照显示 Emby 已收录，且没有已知元数据冲突。', '无需重复转存。'),
 ]
 META = {s[0]: dict(id=s[0], label=s[1], group=s[2], reason=s[3], next_step=s[4]) for s in STAGES}
@@ -74,7 +75,7 @@ REMINDERS = (
     ('source_change', '来源待核对', '核对主资源与源页记录', 'ph-git-branch',
      'source_change_pending_count>0'),
     ('issues', '异常需处理', '失败、身份冲突或发布待核查', 'ph-warning-circle',
-     "stage IN ('metadata_conflict','mdc_failed','manual_review','transfer_failed','job_failed','publication_review','transfer_uncertain','ngi_uncertain') OR publication_review_count>0 OR failed_job_count>0 OR mdc_status='failed' OR ngi_state IN ('uncertain','blocked') OR (unconfirmed_transfer_count>0 AND active_transfer_job_count=0) OR (download_status='failed' AND in_emby=0)"),
+     "stage IN ('metadata_conflict','mdc_failed','manual_review','transfer_failed','job_failed','publication_review','transfer_uncertain','ngi_uncertain') OR publication_review_count>0 OR failed_job_count>0 OR mdc_status='failed' OR ngi_state IN ('uncertain','blocked') OR (unconfirmed_transfer_count>0 AND active_transfer_job_count=0) OR (download_status='failed' AND in_emby=0 AND COALESCE(mdc_status,'')!='duplicate_covered')"),
 )
 REMINDER_FILTERS = {row[0]: '(' + row[4] + ')' for row in REMINDERS}
 
@@ -98,6 +99,7 @@ def intake_snapshot_cte():
         FROM download_tasks GROUP BY video_code
     ), magnet_keys AS MATERIALIZED (
         SELECT id, magnet_key(magnet) resource_key FROM videos
+        WHERE COALESCE(mdc_status,'') != 'duplicate_covered'
     ), shared AS (
         SELECT resource_key, COUNT(*) resource_count FROM magnet_keys
         WHERE resource_key != '' GROUP BY resource_key HAVING COUNT(*) > 1
@@ -277,13 +279,13 @@ def intake_snapshot_cte():
         GROUP BY current.video_code
     ), base AS (
         SELECT v.id,v.code,v.title,v.actor_name,v.publish_time,v.download_status,
-            v.mdc_status,v.in_emby,v.emby_synced_at,v.emby_item_id,v.media_type,v.updated_at,v.created_at,
+            v.mdc_status,COALESCE(v.duplicate_of_code,'') duplicate_of_code,v.in_emby,v.emby_synced_at,v.emby_item_id,v.media_type,v.updated_at,v.created_at,
             (COALESCE(cr.invalid_source,0) OR COALESCE(retained.invalid_source,0)) invalid_candidate_source,
             EXISTS(SELECT 1 FROM mdc_publish_gate gate WHERE lower(gate.owner_code)=lower(v.code)) publish_gate_active,
             CASE WHEN TRIM(COALESCE(v.magnet,'')) != '' THEN 1 ELSE 0 END has_magnet,
             CASE WHEN {subscription_expected_sql('v')} THEN 1 ELSE 0 END subscription_expected,
             COALESCE(s.resource_count,1) resource_count,
-            (gs.code IS NOT NULL) group_review_available,
+            CASE WHEN COALESCE(v.mdc_status,'')='duplicate_covered' THEN 0 ELSE (gs.code IS NOT NULL) END group_review_available,
             CASE WHEN COALESCE(v.in_emby,0)=0 AND COALESCE(v.media_type,'movie')!='collection'
                 AND COALESCE(v.mdc_status,'none') IN ('none','pending','')
                 AND COALESCE(s.resource_count,1)>1 THEN 1 ELSE 0 END shared_review_pending_count,
@@ -353,7 +355,7 @@ def intake_snapshot_cte():
             WHEN source_change_pending_count>0 THEN 'source_change'
             WHEN publication_review_count>0 THEN 'publication_review'
             WHEN mdc_status='failed' THEN 'mdc_failed'
-            WHEN mdc_status NOT IN ('none','pending','ready_for_mdc','verification_pending','success','fallback_cleaned','collection_archived','') AND mdc_status IS NOT NULL THEN 'manual_review'
+            WHEN mdc_status NOT IN ('none','pending','ready_for_mdc','verification_pending','success','fallback_cleaned','collection_archived','duplicate_covered','') AND mdc_status IS NOT NULL THEN 'manual_review'
             WHEN supplement_stale_review_count>0 THEN 'manual_review'
             WHEN failed_job_count>0 THEN 'job_failed'
             WHEN supplement_pending_count>0 THEN 'supplement_review'
@@ -373,6 +375,7 @@ def intake_snapshot_cte():
             WHEN mdc_status='ready_for_mdc' THEN 'awaiting_mdc'
             WHEN active_job_count>0 THEN 'background_processing'
             WHEN unconfirmed_transfer_count>0 THEN 'transfer_uncertain'
+            WHEN mdc_status='duplicate_covered' THEN 'duplicate_covered'
             WHEN media_type='collection' AND mdc_status='collection_archived' THEN 'archived'
             WHEN in_emby=1 THEN 'complete'
             WHEN media_type='collection' THEN 'manual_review'
@@ -452,7 +455,7 @@ def _classify_manual_reason(item):
     if item.get('supplement_stale_review_count', 0):
         return 'stale_supplement_batch'
     mdc_status = item.get('mdc_status')
-    known_mdc = {'none', 'pending', 'ready_for_mdc', 'verification_pending', 'success', 'fallback_cleaned', 'collection_archived', '', None}
+    known_mdc = {'none', 'pending', 'ready_for_mdc', 'verification_pending', 'success', 'fallback_cleaned', 'collection_archived', 'duplicate_covered', '', None}
     if mdc_status not in known_mdc:
         return 'unknown_mdc_status'
     if item.get('leftover_candidate_count', 0) and item.get('in_emby'):
@@ -491,6 +494,10 @@ def annotate_intake(row):
     elif item['stage'] == 'ngi_uncertain':
         err = item.get('ngi_error') or 'enqueue_result_unknown_no_replay'
         item['reason'] = f"NGi 原生提交结果不明（{err}）；系统保留占位且不自动重发。"
+    elif item['stage'] == 'duplicate_covered':
+        covered_by = str(item.get('duplicate_of_code') or '').strip()
+        if covered_by:
+            item['reason'] = f"已确认为同磁链重复条目，实际影片已由 {covered_by} 收录；定时同步不再自动转存或刮削。"
     elif item['stage'] == 'awaiting_file' and item.get('probe_last_at'):
         probed_at = str(item['probe_last_at']).replace('T', ' ')[:16]
         readable = '目录可读' if item.get('probe_dir_readable') else '目录不可读/未就绪'

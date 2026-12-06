@@ -2225,6 +2225,93 @@ def shared_group_review(code: str):
         return _group_review(conn, code)
 
 
+class MarkDuplicateModel(BaseModel):
+    covered_by_code: str = Field(min_length=1, max_length=120)
+    note: str = Field(default='', max_length=300)
+
+
+@app.post('/api/videos/{code}/mark-duplicate')
+def mark_video_duplicate_covered(code: str, payload: MarkDuplicateModel):
+    """Mark a shared-magnet duplicate entry as covered by another already-collected film.
+
+    Never deletes cloud files or alters the covering film; prevents scheduled
+    syncs from re-queuing the duplicate entry and clears workbench todos.
+    """
+    from app.media_rules import magnet_identity
+    target_code = payload.covered_by_code.strip()
+    if not target_code or target_code.casefold() == code.strip().casefold():
+        raise HTTPException(422, '必须指定另一部已收录的影片番号')
+    now = datetime.now().isoformat()
+    with get_db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        video = conn.execute('SELECT * FROM videos WHERE code = ?', (code,)).fetchone()
+        if not video:
+            raise HTTPException(404, '影片不存在')
+        if video['in_emby']:
+            raise HTTPException(409, '本片已在 Emby 收录，不能标记为重复跳过')
+        active_job = conn.execute(
+            """SELECT id FROM background_jobs
+               WHERE status IN ('queued','running') AND json_valid(payload)
+                 AND (json_extract(payload,'$.code')=? OR json_extract(payload,'$.source_code')=?
+                      OR json_extract(payload,'$.target_code')=?)
+               LIMIT 1""",
+            (code, code, code),
+        ).fetchone()
+        if active_job:
+            raise HTTPException(409, f"本片仍有后台任务 #{active_job['id']} 进行中，请稍后再操作")
+        gate = conn.execute('SELECT owner_code FROM mdc_publish_gate WHERE lower(owner_code)=lower(?) LIMIT 1', (code,)).fetchone()
+        if gate:
+            raise HTTPException(409, '本片正在占用串行发布锁，不能标记为重复条目')
+        covering = conn.execute('SELECT * FROM videos WHERE lower(code) = lower(?)', (target_code,)).fetchone()
+        if not covering:
+            raise HTTPException(404, f'参考影片 {target_code} 不存在')
+        if not covering['in_emby'] and covering['mdc_status'] != 'success':
+            raise HTTPException(409, f"参考影片 {covering['code']} 尚未入库或完成刮削，不能作为重复收录依据")
+        own_id = magnet_identity(video['magnet'] or '')
+        cov_id = magnet_identity(covering['magnet'] or '')
+        if not own_id or own_id != cov_id:
+            raise HTTPException(409, f"本片与 {covering['code']} 未使用相同磁链，无法标记为同磁链重复条目")
+        conn.execute(
+            "UPDATE videos SET mdc_status = 'duplicate_covered', duplicate_of_code = ?, updated_at = ? WHERE id = ?",
+            (covering['code'], now, video['id']),
+        )
+        conn.commit()
+    log_event('INFO', f"已将 [{code}] 标记为重复条目（已由 [{covering['code']}] 收录）；未删除任何网盘文件", 'workbench')
+    return {
+        'success': True,
+        'code': code,
+        'covered_by_code': covering['code'],
+        'mdc_status': 'duplicate_covered',
+        'message': f"已将 {code} 标记为重复条目（已由 {covering['code']} 收录），后续定时同步不再重复推送",
+    }
+
+
+@app.post('/api/videos/{code}/unmark-duplicate')
+def unmark_video_duplicate_covered(code: str):
+    """Restore a duplicate-marked film back to normal workflow."""
+    now = datetime.now().isoformat()
+    with get_db() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        video = conn.execute('SELECT * FROM videos WHERE code = ?', (code,)).fetchone()
+        if not video:
+            raise HTTPException(404, '影片不存在')
+        if video['mdc_status'] != 'duplicate_covered':
+            raise HTTPException(409, '本片当前未处于重复条目状态')
+        prev_covered = video['duplicate_of_code'] or ''
+        conn.execute(
+            "UPDATE videos SET mdc_status = 'none', duplicate_of_code = '', updated_at = ? WHERE id = ?",
+            (now, video['id']),
+        )
+        conn.commit()
+    log_event('INFO', f"已取消 [{code}] 的重复条目标记（原关联 {prev_covered or '无'}），恢复正常入库判断", 'workbench')
+    return {
+        'success': True,
+        'code': code,
+        'mdc_status': 'none',
+        'message': f'已取消 {code} 的重复条目标记',
+    }
+
+
 class GroupDecision(BaseModel):
     source_code: str
     resource_id: int = Field(ge=0)

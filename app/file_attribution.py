@@ -217,11 +217,26 @@ def build_attribution_workspace(
     ]
     is_shared = bool((shared_records or {}).get("shared"))
     shared_active = bool(shared_candidates or (is_shared and not video.get("in_emby")) or refresh_sources)
+    covered_by_candidates = [
+        {
+            "code": item["code"],
+            "title": item.get("title") or "",
+            "actor_name": item.get("actor_name") or "",
+            "cover_url": item.get("cover_url") or "",
+            "in_emby": bool(item.get("in_emby")),
+        }
+        for item in related_videos
+        if item.get("code")
+        and str(item["code"]).casefold() != code.casefold()
+        and not item.get("resource_id")
+        and (item.get("in_emby") or item.get("mdc_status") == "success")
+    ]
     shared_section = {
         "active": shared_active,
         "shared": is_shared,
         "same_title_in_library": list((shared_records or {}).get("same_title_in_library") or []),
         "related_works": list((group_review or {}).get("works") or related_videos),
+        "covered_by_candidates": covered_by_candidates,
         "refresh_sources": refresh_sources,
         "candidates": shared_candidates,
         "suggested_ignore_count": suggested_ignore_count,
@@ -345,6 +360,7 @@ def build_attribution_workspace(
             "in_emby": bool(video.get("in_emby")),
             "media_type": video.get("media_type") or "movie",
             "mdc_status": video.get("mdc_status") or "none",
+            "duplicate_of_code": video.get("duplicate_of_code") or "",
             "download_status": video.get("download_status") or "pending",
         },
         "roles": list(UNIFIED_ROLES),

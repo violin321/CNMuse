@@ -174,7 +174,7 @@
         && (['failed','metadata_conflict'].includes(v.value.mdc_status) || v.value.mdc_parser_code)
         && (!/^[a-z]{2,12}-?\d{2,8}(?:-\d{1,3})?$/i.test(v.value.code || '') || v.value.mdc_parser_code));
       const jobLabels = { queued: '已排队', running: '执行中', success: '已完成', failed: '失败待核查', cancelled: '已取消', pending: '等待中', skipped: '已跳过', released: '已解除保护' };
-      const mdcLabels = { none: '尚未开始', pending: '等待文件落盘', ready_for_mdc: '等待刮削结果', verification_pending: '等待身份核验', metadata_conflict: '身份冲突', collection_review: '多视频待确认', success: '已完成记录', fallback_cleaned: '已清理，刮削未确认', failed: '失败', collection_archived: '合集归档记录' };
+      const mdcLabels = { none: '尚未开始', pending: '等待文件落盘', ready_for_mdc: '等待刮削结果', verification_pending: '等待身份核验', metadata_conflict: '身份冲突', collection_review: '多视频待确认', success: '已完成记录', fallback_cleaned: '已清理，刮削未确认', failed: '失败', collection_archived: '合集归档记录', duplicate_covered: '重复条目（已收录）' };
       const moment = value => value ? String(value).replace('T', ' ').slice(0, 16) : '尚无记录';
       const stateLabel = state => jobLabels[state] || state || '未知';
       const count = id => data.summary[id] || 0;
@@ -447,6 +447,15 @@
         <h4 class="intake-detail-title">{{v.title}}</h4>
         <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
         <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" :suppress-action="Boolean(primaryAction)" @action="act"></issue-inspector>
+        <section v-if="detail.covered_by_candidates?.length && !v.in_emby && v.mdc_status!=='duplicate_covered'" class="intake-duplicate-card" aria-label="同磁链已收录提示">
+          <div class="intake-duplicate-head"><i class="ph ph-copy-simple" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
+          <p>若本片与下方已入库作品为同一部片（一片双号），可直接标记为重复条目，清掉待办且后续同步不再重复推送，不删网盘文件。</p>
+          <div class="intake-duplicate-actions">
+            <button v-for="c in detail.covered_by_candidates" :key="c.code" type="button" class="cn-control intake-button" :disabled="busy" @click="act('mark-duplicate', { ...v, covered_by_code: c.code, covered_by_title: c.title })">
+              标记为重复（已由 {{c.code}} 收录）
+            </button>
+          </div>
+        </section>
         <div class="intake-detail-actions">
           <div class="intake-detail-primary">
             <button v-if="hasAttributionWork || primaryAction==='attribution'" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='attribution'}" @click="act('attribution')">统一审核文件归属</button>
@@ -473,6 +482,7 @@
         </div><p>日常推荐直接使用上方「统一审核文件归属」；如遇特殊情况可由此打开旧版独立弹窗。</p></details>
         <p v-if="v.in_emby && v.group!=='done'" class="intake-muted intake-membership">Emby 已有本片；上方待办仍需继续处理。</p>
         <details class="intake-maintenance intake-film-maintenance"><summary>校正与维护<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div>
+          <button v-if="v.mdc_status==='duplicate_covered'" class="cn-control intake-button" @click="act('unmark-duplicate')">取消重复标记</button>
           <button v-if="v.stage==='review' && !v.in_emby" class="cn-control intake-button" @click="act('replace-resource')">更换资源</button>
           <button v-if="v.download_status!=='success' && v.has_magnet" class="cn-control intake-button" @click="act('magnet')">编辑资源链接</button>
           <button v-if="shortCodeReviewable" class="cn-control intake-button" @click="act('short-code')">{{v.mdc_parser_code ? '修改详情页映射' : '短番号按详情页处理'}}</button>

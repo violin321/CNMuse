@@ -636,6 +636,30 @@
         }
       };
 
+      const markDuplicateCovered = async (target) => {
+        if (saving.value || !target?.code || !props.code) return;
+        const msg = `确认将 ${props.code} 标记为重复条目（已由 ${target.code} 收录）？\n\n标记后将移出待办，后续定时同步不再自动推送；不会删除任何 CD2 网盘文件，随时可在「校正与维护」取消。`;
+        if (typeof confirm === 'function' && !confirm(msg)) return;
+        saving.value = true;
+        error.value = '';
+        try {
+          const res = await fetch('/api/videos/' + encodeURIComponent(props.code) + '/mark-duplicate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ covered_by_code: target.code }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || '标记重复条目失败');
+          emit('notify', { message: data.message || `已标记由 ${target.code} 收录`, type: 'success' });
+          emit('mutated', data);
+          if (!maybeAutoAdvance()) emit('close');
+        } catch (e) {
+          error.value = e.message || '标记重复条目失败';
+        } finally {
+          saving.value = false;
+        }
+      };
+
       const close = () => {
         if (saving.value) return;
         emit('close');
@@ -671,7 +695,7 @@
         ignoreSelectedKeys, toggleIgnoreKey, selectSuggestedIgnores, confirmBatchIgnore,
         supDrafts, toggleSupPath, saveSupMember, finishSupBatch,
         supPubKind, supPubLayout, supPubSelected, supPublishableCandidates, toggleSupPubCandidate, isSupPubSelected,
-        supPubPlan, supPubConfirmed, generateSupPlan, confirmSupPlan,
+        supPubPlan, supPubConfirmed, generateSupPlan, confirmSupPlan, markDuplicateCovered,
         candidateKey, formatSize, load, refreshSource, close, emit,
       };
     },
@@ -784,6 +808,15 @@
         <p v-if="sharedSection.same_title_in_library?.length" class="attribution-alert" role="status">
           同名同磁链影片已入库：{{ sharedSection.same_title_in_library.join('、') }}，请先核对是否重复建档。
         </p>
+        <section v-if="sharedSection.covered_by_candidates?.length && !workspace?.video?.in_emby && workspace?.video?.mdc_status !== 'duplicate_covered'" class="intake-duplicate-card" aria-label="同磁链已收录提示">
+          <div class="intake-duplicate-head"><i class="ph ph-copy-simple" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
+          <p>若本片与下方已入库作品为同一部片（一片双号），可直接标记为重复条目，清掉待办且后续同步不再自动推送，不删网盘文件。</p>
+          <div class="intake-duplicate-actions">
+            <button v-for="c in sharedSection.covered_by_candidates" :key="c.code" type="button" class="cn-control intake-button" :disabled="saving" @click="markDuplicateCovered(c)">
+              标记为重复（已由 {{ c.code }} 收录）<template v-if="c.title"> · {{ c.title }}</template>
+            </button>
+          </div>
+        </section>
         <p v-if="sharedSection.warning" class="attribution-alert" role="status">{{ sharedSection.warning }}</p>
 
         <div class="attribution-toolbar">

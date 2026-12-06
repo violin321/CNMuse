@@ -156,6 +156,8 @@
           if (action === 'group-review') return openSharedResource(video, 'group');
           if (action === 'magnet') return openVideoMagnetEditor(video);
           if (action === 'status') return openVideoStatusEditor(video);
+          if (action === 'mark-duplicate') return markVideoDuplicateCovered(video);
+          if (action === 'unmark-duplicate') return unmarkVideoDuplicateCovered(video);
           if (action === 'settings') { currentTab.value = 'settings'; return; }
           if (action === 'library') {
             if (workbenchFromLibrary.value) { currentTab.value = 'videos'; return; }
@@ -1451,6 +1453,45 @@
           if (kind === 'publication') return openSupplementPublication(video);
         };
 
+        const markVideoDuplicateCovered = async (video) => {
+          const targetCode = String(video?.covered_by_code || '').trim();
+          if (!video?.code || !targetCode) return false;
+          const desc = video.covered_by_title ? `${targetCode}（${video.covered_by_title}）` : targetCode;
+          if (!confirm(`确认将 ${video.code} 标记为重复条目（已由 ${desc} 收录）？\n\n标记后将移出待办，后续定时同步不再自动推送；不会删除任何 CD2 网盘文件，随时可在「校正与维护」取消。`)) return false;
+          try {
+            const response = await fetch(`/api/videos/${encodeURIComponent(video.code)}/mark-duplicate`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ covered_by_code: targetCode }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || '标记重复条目失败');
+            showToast(data.message || `已标记由 ${targetCode} 收录`, 'success');
+            workbenchRevision.value++;
+            fetchStats();
+            if (currentTab.value === 'videos') fetchVideos(videoFilter.page);
+            return true;
+          } catch (error) {
+            showToast(error.message || '标记重复条目失败', 'error');
+            return false;
+          }
+        };
+        const unmarkVideoDuplicateCovered = async (video) => {
+          if (!video?.code) return;
+          if (!confirm(`确认取消 ${video.code} 的重复条目标记，恢复正常入库判断？`)) return;
+          try {
+            const response = await fetch(`/api/videos/${encodeURIComponent(video.code)}/unmark-duplicate`, { method: 'POST' });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || '取消重复标记失败');
+            showToast(data.message || '已取消重复标记', 'success');
+            workbenchRevision.value++;
+            fetchStats();
+            if (currentTab.value === 'videos') fetchVideos(videoFilter.page);
+          } catch (error) {
+            showToast(error.message || '取消重复标记失败', 'error');
+          }
+        };
+
         const workbenchOverlayOpen = computed(() => workbenchPreview.show || attributionReview.show || collectionReview.show || sharedResourceReview.show
           || leftoverReview.show || resourceReplacement.show || sourceResources.show || supplementPublication.show
           || videoMagnetEditor.show || videoStatusEditor.show || mdcShortCodeReview.show);
@@ -2668,7 +2709,7 @@
           toggleThemeNext,
           currentTab,
           taskHistoryVisible, workbenchRequest, workbenchRevision, workbenchOverlayOpen, openWorkbench, openTaskHistory, handleWorkbenchAction, noteQueuedJob,
-          attributionReview, openAttributionReview, navigateAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback,
+          attributionReview, openAttributionReview, navigateAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback, markVideoDuplicateCovered, unmarkVideoDuplicateCovered,
           actorProfile,
           actorProfileStages,
           actorIdentity, actorIdentityDialogRef, actorIdentityAliases, actorIdentitySources, actorIdentitySourceCount,

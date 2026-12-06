@@ -15,7 +15,7 @@ services:
       - DATA_DIR=/app/data
       - TZ=Asia/Shanghai
       # Keep this aligned with the release shown in the CNMuse header.
-      - CNMUSE_VERSION=${CNMUSE_VERSION:-1.17.3}
+      - CNMUSE_VERSION=${CNMUSE_VERSION:-1.17.4}
       - CNMUSE_RELEASE_CHANNEL=${CNMUSE_RELEASE_CHANNEL:-stable}
       - CNMUSE_BUILD=${CNMUSE_BUILD:-compose}
       - CNMUSE_USERNAME=${CNMUSE_USERNAME:?Set CNMUSE_USERNAME in .env}
