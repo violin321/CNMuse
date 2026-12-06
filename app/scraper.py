@@ -128,6 +128,7 @@ def persist_verified_video(
                 video_id,
                 actor_names_for_video,
                 primary_actor=video_info.get("actor_name") or "",
+                replace=bool(actor_names_for_video),
             )
             sync_video_studio_links(
                 conn,

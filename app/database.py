@@ -540,6 +540,8 @@ def sync_video_actor_links(
     video_id: Optional[int],
     actor_names: Iterable[str],
     primary_actor: Optional[str] = None,
+    *,
+    replace: bool = False,
 ) -> List[str]:
     """Ensure actor rows/relations for one video using the caller's transaction.
 
@@ -564,6 +566,7 @@ def sync_video_actor_links(
     ).fetchone()
     base_url = (base_url_row["value"] if base_url_row else "https://madouqu.com").rstrip("/")
     from app.actor_identity import resolve_source_actor
+    resolved_ids: List[int] = []
     for name in names:
         try:
             row = resolve_source_actor(conn, name=name)
@@ -579,10 +582,20 @@ def sync_video_actor_links(
             )
             row = conn.execute("SELECT id FROM actors WHERE name = ?", (name,)).fetchone()
         if row:
+            aid = int(row["id"])
+            if aid not in resolved_ids:
+                resolved_ids.append(aid)
             conn.execute(
                 "INSERT OR IGNORE INTO video_actors(video_id, actor_id, is_primary) VALUES (?, ?, 0)",
-                (video_id, row["id"]),
+                (video_id, aid),
             )
+
+    if replace and resolved_ids:
+        placeholders = ",".join("?" for _ in resolved_ids)
+        conn.execute(
+            f"DELETE FROM video_actors WHERE video_id = ? AND actor_id NOT IN ({placeholders})",
+            [video_id, *resolved_ids],
+        )
 
     chosen = (primary_actor or "").strip()
     if chosen not in names:

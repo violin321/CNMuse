@@ -165,6 +165,39 @@ class ScraperSourceGuardTests(unittest.TestCase):
         with db.get_db() as conn:
             self.assertEqual(_history_transfer_eligible(conn, 'Main'), ['tx001'])
 
+    def test_verified_reparse_prunes_stale_polluted_video_actors(self):
+        with db.get_db() as conn:
+            conn.execute('''INSERT INTO videos(id,code,title,detail_url,actor_name,magnet)
+                VALUES(1,'tx001','Legacy',?,'Main',?)''', (URL, MAGNET))
+            db.sync_video_actor_links(conn, 1, ['Main', 'PollutedA', 'PollutedB'], primary_actor='Main')
+            self.assertEqual(conn.execute('SELECT count(*) FROM video_actors WHERE video_id=1').fetchone()[0], 3)
+        self.run_source([archive(), detail()])
+        with db.get_db() as conn:
+            names = [r[0] for r in conn.execute(
+                'SELECT a.name FROM video_actors va JOIN actors a ON a.id=va.actor_id WHERE va.video_id=1'
+            ).fetchall()]
+        self.assertEqual(names, ['Main'])
+
+    def test_parse_detail_rejects_excessive_actor_tags_and_strips_site_title_suffix(self):
+        from app.source_parser import SourceParseError, parse_detail
+
+        many_tags = ''.join(f'<a href="{BASE}/video/tag/a{i}/">Actor{i}</a>' for i in range(15))
+        bad_html = f'''<html><head><link rel="canonical" href="{URL}"/></head><body>
+            <article class="entry"><div class="entry-header"><h1>Title</h1>
+            <div class="entry-meta">{many_tags}</div></div>
+            <div class="entry-content"><p>{MAGNET}</p></div></article></body></html>'''
+        with self.assertRaises(SourceParseError) as ctx:
+            parse_detail(bad_html, requested_url=URL, final_url=URL, base_url=BASE)
+        self.assertEqual(ctx.exception.reason, 'excessive_actor_tags')
+
+        og_html = f'''<html><head><link rel="canonical" href="{URL}"/>
+            <meta property="og:title" content="干净标题 – 麻豆区"/></head><body>
+            <article class="entry"><div class="entry-header">
+            <div class="entry-meta"><a href="{BASE}/video/tag/main/">Main</a></div></div>
+            <div class="entry-content"><p>{MAGNET}</p></div></article></body></html>'''
+        parsed = parse_detail(og_html, requested_url=URL, final_url=URL, base_url=BASE)
+        self.assertEqual(parsed['title'], '干净标题')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -17,6 +17,8 @@ from app.source_urls import source_host_aliases
 from app.source_identity import normalize_detail_slug
 
 PARSER_VERSION = 'madouqu-20261111.1'
+MAX_VERIFIED_ACTORS_PER_DETAIL = 12
+_SITE_TITLE_SUFFIX_RE = re.compile(r'\s*[–—-]\s*麻豆区\s*$')
 _DETAIL_PATH = re.compile(r'^/video/([^/]+)/?$')
 _ARCHIVE_PATH = re.compile(r'^/video/tag/([^/]+?)(?:/page/([1-9][0-9]*))?/?$')
 _PLACEHOLDER = re.compile(r'placeholder|no[-_]?image|spacer\.|transparent\.gif|blank\.(?:gif|png)', re.I)
@@ -303,6 +305,11 @@ def _tag_candidates(main: Tag, *, base_url: str, aliases: str) -> list[dict]:
         explicit_id = str(anchor.get('data-term-id', '')).strip()
         tags.append({'name': name, 'url': url, 'slug': slug,
                      'wordpress_tag_id': int(explicit_id) if explicit_id.isdigit() else None})
+    if len(tags) > MAX_VERIFIED_ACTORS_PER_DETAIL:
+        raise SourceParseError(
+            'excessive_actor_tags',
+            f'详情页提取到异常过多的艺人标签（{len(tags)} 个），疑似站点模板变化',
+        )
     # A single class ID and one unique tag can be paired without assuming that
     # class-list ordering matches anchor ordering on multi-performer pages.
     ids = _class_ids(main, 'tag-')
@@ -343,7 +350,8 @@ def parse_detail(html: str, *, requested_url: str, final_url: str | None = None,
         raise SourceParseError('ambiguous_title', '主作品存在多个详情标题')
     title = headings[0].get_text(' ', strip=True) if headings else ''
     title_source = 'main-heading' if title else 'og:title'
-    title = title or _meta(soup, 'og:title')
+    if not title:
+        title = _SITE_TITLE_SUFFIX_RE.sub('', _meta(soup, 'og:title')).strip()
     if not title or title.casefold() == code.casefold():
         raise SourceParseError('missing_title', '缺少真实作品标题')
     cover = _cover(_meta(soup, 'og:image'), final)
