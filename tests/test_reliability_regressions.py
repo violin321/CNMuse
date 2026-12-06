@@ -1,4 +1,4 @@
-"""Real screenshot worker and status seams; no remote I/O or production state."""
+"""Real state and worker seams; no remote I/O or production state."""
 import json
 import os
 import sqlite3
@@ -6,55 +6,19 @@ import tempfile
 import unittest
 from pathlib import Path
 from datetime import datetime, timedelta
-from unittest.mock import patch, MagicMock
-from bs4 import BeautifulSoup
+from unittest.mock import MagicMock, patch
 from app import database as db
 from app.jobs import execute_background_job
-from app.xchina_screenshots import _screenshot_source
-from app.xchina_client import XChinaError
 from app.workbench import list_workbench
 
 
-class ScreenshotSourceRegression(unittest.TestCase):
-    def page(self, src):
-        return BeautifulSoup('<div class="tab-nav" data-tab="shots">截屏</div><div id="shots" class="tab-content"><div class="screenshot-container"><img src="https://upload.xchina.io/video/work.webp"><img src="'+src+'"></div></div>', 'html.parser')
-
-    def test_current_upload_host_screenshot_not_cover(self):
-        url = 'https://upload.xchina.io/video-screenshot/work_screenshot.jpg'
-        self.assertEqual(_screenshot_source(self.page(url), 'work'), url)
-
-    def test_new_host_still_rejects_cross_work_cover_query_and_lookalike(self):
-        for url in ['https://upload.xchina.io/video/work.webp',
-                    'https://upload.xchina.io/video-screenshot/other_screenshot.jpg',
-                    'https://upload.xchina.io.evil.test/video-screenshot/work_screenshot.jpg',
-                    'https://upload.xchina.io/video-screenshot/work_screenshot.jpg?next=x',
-                    'https://upload.xchina.io:443/video-screenshot/work_screenshot.jpg']:
-            with self.subTest(url=url), self.assertRaises(XChinaError):
-                _screenshot_source(self.page(url), 'work')
-
-    def test_cached_items_do_not_starve_later_missing_work(self):
-        refs={i:[{'image_url':f'/api/actors/1/external-screenshot/work{i}.jpg',
-                  'source_url':f'https://xchina.co/video/id-work{i}.html'}] for i in range(1,14)}
-        class Conn:
-            def __enter__(self): return self
-            def __exit__(self,*a): pass
-            def execute(self,sql,*a):
-                if 'SELECT id FROM videos' in sql: rows=[{'id':i} for i in range(1,14)]
-                elif 'SELECT id, xchina_url' in sql: rows=[{'id':1,'xchina_url':'https://xchina.co/model/id-model.html'}]
-                elif 'COUNT(*)' in sql: rows=[(0,)]
-                elif 'dedupe_key' in sql: rows=[]
-                else: raise AssertionError(sql)
-                r=MagicMock();r.fetchall.return_value=rows;r.fetchone.return_value=rows[0] if rows else None
-                return r
-        with patch('app.xchina_health.work_eligible',return_value=True), patch('app.xchina_health.source_ready',return_value=True), patch('app.jobs.get_db',side_effect=Conn), patch('app.jobs.get_setting',return_value='6'), \
-             patch('app.xchina_screenshots.confirmed_video_screenshots',return_value=refs), \
-             patch('app.cover_cache.read_cached_cover',side_effect=[b'cached']*12+[None]), \
-             patch('app.jobs.enqueue_background_job',return_value={'duplicate':False}) as enqueue, \
-             patch('app.jobs.log_event'):
-            result=execute_background_job('cache_xchina_screenshots',{'batch_size':12})
-        self.assertEqual(enqueue.call_count,1)
-        self.assertEqual(result['cached'],12)
-        self.assertEqual(result['queued'],1)
+class RetiredXChinaJobRegression(unittest.TestCase):
+    def test_retired_xchina_jobs_skip_safely(self):
+        for job_type in ("xchina_profile", "xchina_screenshot", "cache_xchina_screenshots"):
+            with self.subTest(job_type=job_type):
+                result = execute_background_job(job_type, {})
+                self.assertTrue(result["success"])
+                self.assertTrue(result["skipped"])
 
 
 class StateRegression(unittest.TestCase):

@@ -51,7 +51,7 @@ test('opening identity reads current group without submitting writes', async () 
   assert.equal(calls[0].options, undefined);
 });
 
-test('opening an alias profile changes to canonical identity and reloads its external reference', async () => {
+test('opening an alias profile changes to canonical identity without calling retired external routes', async () => {
   let replacedUrl = '';
   const { ui, calls, ctx } = createUI(url => response(url.includes('/profile?')
     ? { actor: actor(1, '梓怡') } : { profile: null }));
@@ -60,7 +60,7 @@ test('opening an alias profile changes to canonical identity and reloads its ext
   await ui.fetchActorProfile();
   assert.equal(ui.actorProfile.id, 1);
   assert.match(replacedUrl, /actor=1/);
-  assert.ok(calls.some(call => call.url.startsWith('/api/actors/1/external-data?')));
+  assert.ok(!calls.some(call => call.url.includes('/external-data')));
 });
 
 test('source search includes original names and deduplicates canonical identities', async () => {

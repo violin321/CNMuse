@@ -173,8 +173,8 @@ if os.path.exists(STATIC_DIR):
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # ----------------- Favicon -----------------
-@app.api_route('/favicon.svg', methods=['GET', 'HEAD'])
-@app.api_route('/favicon.ico', methods=['GET', 'HEAD'])
+@app.api_route('/favicon.svg', methods=['GET', 'HEAD'], include_in_schema=False)
+@app.api_route('/favicon.ico', methods=['GET', 'HEAD'], include_in_schema=False)
 def favicon():
     fav_path = os.path.join(TEMPLATES_DIR, 'favicon.svg')
     return FileResponse(fav_path, media_type='image/svg+xml')
@@ -231,24 +231,6 @@ class ActorIdentityMergeModel(ActorIdentityPreviewModel):
 
 class ActorIdentityDetachModel(BaseModel):
     review_revision: str = Field(pattern=r"^[a-f0-9]{64}$")
-
-class ActorExternalReferenceModel(BaseModel):
-    xchina_url: str = ""
-    aliases: List[str] = []
-    refresh_profile: bool = False
-
-class ExternalAvatarSelectionModel(BaseModel):
-    selected: bool
-
-class ExternalMatchReviewModel(BaseModel):
-    scan_id: str = Field(min_length=1, max_length=64)
-    work_url: str = Field(min_length=1, max_length=500)
-    video_id: int = Field(gt=0)
-    action: Literal["confirm", "reject", "undo"]
-    review_token: str = Field(pattern=r"^[a-f0-9]{64}$")
-
-class ActorExternalSearchModel(BaseModel):
-    query: str = Field(min_length=2, max_length=120)
 
 class VideoMagnetUpdateModel(BaseModel):
     magnet: str
@@ -390,7 +372,7 @@ def healthz():
     return {"status": "ok", "version": app.version}
 
 
-@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def index():
     return HTMLResponse(
         _render_html_template("index.html"),
@@ -765,13 +747,11 @@ def list_actors(
             FROM directory"""+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,(page-1)*limit]).fetchall()
         from app.actor_catalog import decorate_actor_catalog
         from app.actor_identity import describe_actor
-        from app.xchina_service import decorate_actor_portraits
         actors = decorate_actor_catalog(conn,[dict(row) for row in rows])
         for actor in actors:
             description = describe_actor(conn,actor['id'])
             actor.update({key:description[key] for key in ('canonical_actor_id','aliases','identity_sources','source_count','identity_revision')})
             actor['canonical_name'] = description['name']
-        actors = decorate_actor_portraits(conn,actors)
     return {'actors':actors,'total':total,'facets':facets,'page':page,'limit':limit}
 
 @app.get("/api/actors/{actor_id}/profile")
@@ -801,8 +781,6 @@ def actor_profile(
             WHERE v.id IN (SELECT value FROM json_each(?)) AND v.cover_url IS NOT NULL AND v.cover_url != ''
             ORDER BY v.publish_time DESC, v.id DESC LIMIT 1""", (video_ids_json,)).fetchone()
         actor["cover_url"] = cover[0] if cover else ""
-        from app.xchina_service import decorate_actor_portraits
-        decorate_actor_portraits(conn, [actor])
 
         start_date = (actor.get("subscription_start_date") or "").strip()
         if actor["is_subscribed"]:
@@ -879,160 +857,6 @@ def actor_profile(
         "scope": scope, "stage": stage, "page": page, "limit": limit,
         "jobs": [dict(job) for job in jobs],
     }
-
-
-@app.patch("/api/actors/{actor_id}/external-reference")
-def update_actor_external_reference(actor_id: int, payload: ActorExternalReferenceModel):
-    """Save a confirmed link and optionally enqueue metadata refresh, never a works scan."""
-    raw_url = payload.xchina_url.strip()
-    if raw_url:
-        if len(raw_url) > 300 or any(c.isspace() for c in raw_url):
-            raise HTTPException(status_code=422, detail="请填写有效的 xChina 艺人资料链接")
-        from app.xchina_client import probe_urls
-        try:
-            raw_url, _ = probe_urls(raw_url)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="仅接受 xChina HTTPS 艺人资料页，新旧链接均可") from exc
-    if len(payload.aliases) > 12:
-        raise HTTPException(status_code=422, detail="别名最多 12 个")
-    aliases = []
-    seen = set()
-    for value in payload.aliases:
-        alias = value.strip()
-        if not alias or len(alias) > 40 or any(ord(c) < 32 for c in alias):
-            raise HTTPException(status_code=422, detail="别名不能留空、包含控制字符或超过 40 字")
-        if alias.casefold() not in seen:
-            aliases.append(alias)
-            seen.add(alias.casefold())
-    if aliases and not raw_url:
-        raise HTTPException(status_code=422, detail="请先确认 xChina 资料链接，再保存该站别名")
-    with get_db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        previous = conn.execute("SELECT xchina_url FROM actors WHERE id = ?", (actor_id,)).fetchone()
-        if previous and (previous["xchina_url"] or "") != raw_url:
-            # Queued/running readers check the linked URL again before committing.
-            conn.execute("DELETE FROM actor_external_profiles WHERE actor_id = ?", (actor_id,))
-            conn.execute("DELETE FROM actor_external_scans WHERE actor_id = ?", (actor_id,))
-            conn.execute("DELETE FROM actor_external_matches WHERE actor_id = ?", (actor_id,))
-        cursor = conn.execute(
-            "UPDATE actors SET xchina_url = ?, xchina_aliases = ?, updated_at = ? WHERE id = ?",
-            (raw_url or None, json.dumps(aliases, ensure_ascii=False), datetime.now().isoformat(), actor_id),
-        )
-        if not cursor.rowcount:
-            raise HTTPException(status_code=404, detail="艺人档案不存在")
-        refresh_job = None
-        if payload.refresh_profile and raw_url:
-            from app.xchina_service import queue_profile_refresh
-            refresh_job = queue_profile_refresh(conn, actor_id, select_external_avatar=True)
-        conn.commit()
-    return {"success": True, "xchina_url": raw_url, "xchina_aliases": aliases,
-            "profile_refresh": refresh_job}
-
-
-@app.post("/api/actors/{actor_id}/external-search")
-def search_actor_external_profiles(actor_id: int, payload: ActorExternalSearchModel):
-    """Synchronous handler runs in FastAPI's thread pool, not the event loop/job queue."""
-    from app.xchina_client import XChinaError
-    from app.xchina_search import SearchBusyError, search_profiles
-    with get_db() as conn:
-        if not conn.execute("SELECT 1 FROM actors WHERE id = ?", (actor_id,)).fetchone():
-            raise HTTPException(status_code=404, detail="艺人档案不存在")
-    try:
-        return search_profiles(payload.query)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except SearchBusyError as exc:
-        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": "5"}) from exc
-    except XChinaError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@app.get("/api/xchina/search-avatar/{image_key}.jpg")
-def xchina_search_avatar(image_key: str):
-    from app.xchina_client import XChinaError
-    from app.xchina_search import SearchBusyError, search_avatar_bytes
-    try:
-        data = search_avatar_bytes(image_key)
-    except SearchBusyError as exc:
-        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "5"}) from exc
-    except (XChinaError, OSError) as exc:
-        raise HTTPException(status_code=502, detail="候选头像暂不可用，可继续核对姓名与资料链接") from exc
-    if not data:
-        raise HTTPException(status_code=404, detail="候选头像未提供或已过期，请重新搜索")
-    return Response(data, media_type="image/jpeg", headers={
-        "Cache-Control": "private, max-age=86400", "Vary": "Cookie", "Referrer-Policy": "no-referrer",
-    })
-
-
-@app.get("/api/actors/{actor_id}/external-screenshot/{work_id}.jpg")
-def actor_external_screenshot(actor_id: int, work_id: str):
-    from app.xchina_client import XChinaError
-    from app.xchina_screenshots import screenshot_bytes
-    try:
-        data = screenshot_bytes(actor_id, work_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except XChinaError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    if not data:
-        raise HTTPException(status_code=404, detail="该作品不在艺人当前核查结果中")
-    return Response(data, media_type="image/jpeg", headers={
-        "Cache-Control": "private, max-age=3600", "Vary": "Cookie", "Referrer-Policy": "no-referrer",
-    })
-
-
-@app.get("/api/actors/{actor_id}/external-data")
-def actor_external_data(actor_id: int, page: int = Query(1, ge=1),
-                        filter_by: Literal["review", "all", "candidate", "unknown", "confirmed", "title_candidate", "unmatched"] = "review"):
-    from app.xchina_service import external_state
-    try:
-        return external_state(actor_id, page, filter_by)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-@app.patch("/api/actors/{actor_id}/external-match")
-def review_actor_external_match(actor_id: int, payload: ExternalMatchReviewModel):
-    from app.xchina_service import review_match, ReviewConflict
-    try:
-        return review_match(actor_id, payload.scan_id, payload.work_url, payload.video_id, payload.action, payload.review_token)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ReviewConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.post("/api/actors/{actor_id}/external/{action}")
-def queue_actor_external(actor_id: int, action: Literal["profile", "scan"]):
-    from app.xchina_service import queue_external
-    try:
-        return queue_external(actor_id, action)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.patch("/api/actors/{actor_id}/external-avatar")
-def select_actor_external_avatar(actor_id: int, payload: ExternalAvatarSelectionModel):
-    from app.xchina_service import select_avatar
-    try:
-        return select_avatar(actor_id, payload.selected)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-
-@app.get("/api/actors/{actor_id}/external-avatar")
-def actor_external_avatar(actor_id: int):
-    from app.xchina_service import avatar_bytes
-    data = avatar_bytes(actor_id)
-    if not data:
-        raise HTTPException(status_code=404, detail="头像尚未缓存，请刷新外部资料")
-    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600", "Vary": "Cookie"})
 
 
 @app.post("/api/actors/{name}/subscribe")
@@ -1175,26 +999,6 @@ def reconcile_subscribed_actors():
         "job_id": job["id"],
         "duplicate": job["duplicate"],
         "message": "已关注艺人全量对账已进入可恢复任务队列",
-    }
-
-@app.get("/api/xchina/status")
-def xchina_source_status():
-    from app.xchina_health import status
-    return status()
-
-
-@app.post("/api/xchina/cache-screenshots")
-def cache_xchina_screenshots():
-    batch_size = max(1, min(int(get_setting("xchina_screenshot_cache_batch_size", "12")), 100))
-    job = enqueue_background_job(
-        "cache_xchina_screenshots", {"batch_size": batch_size},
-        dedupe_key="cache_xchina_screenshots",
-    )
-    return {
-        "success": True,
-        "job_id": job["id"],
-        "duplicate": job["duplicate"],
-        "message": "xChina 截图自动缓存已进入可恢复任务队列",
     }
 
 def _actor_video_rows(conn, actor_name: str):
@@ -1616,12 +1420,7 @@ def list_videos(
         if attention_cte:
             register_intake_functions(conn)
         if screenshot_cache == "cached":
-            from app.xchina_screenshots import cached_video_screenshot_ids
-            # Restrict before COUNT and LIMIT, including when the cache is empty.
-            # JSON keeps large libraries below SQLite's bound-variable limit.
-            cached_ids = cached_video_screenshot_ids(conn)
-            where_clauses.append("videos.id IN (SELECT value FROM json_each(?))")
-            params.append(json.dumps(cached_ids))
+            where_clauses.append("1 = 0")
             where_sql = "WHERE " + " AND ".join(where_clauses)
         total = conn.execute(attention_cte + f" SELECT COUNT(*) FROM videos {where_sql}", params).fetchone()[0]
         rows = conn.execute(
@@ -1702,8 +1501,6 @@ def list_videos(
                     "start_date": link["subscription_start_date"],
                 })
 
-        from app.xchina_screenshots import confirmed_video_screenshots
-        screenshots_by_video = confirmed_video_screenshots(conn, [row["id"] for row in rows])
         intake_annotations = _intake_page_annotations(conn, [row['id'] for row in rows])
         primary_names = {r['name']:r['canonical_name'] for r in conn.execute(
             'SELECT n.name,r.name canonical_name FROM (SELECT id actor_id,name FROM actors UNION SELECT actor_id,name FROM actor_source_aliases) n JOIN actors a ON a.id=n.actor_id JOIN actors r ON r.id=COALESCE(a.canonical_actor_id,a.id)')}
@@ -1725,7 +1522,7 @@ def list_videos(
             )
         )
         item["subscription_actors"] = subscribed_actor_map.get(item["id"], [])
-        item["external_screenshots"] = screenshots_by_video.get(item["id"], [])
+        item["external_screenshots"] = []
         item.update(intake_annotations.get(item['id'], {}))
         video_items.append(item)
 

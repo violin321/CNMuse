@@ -24,7 +24,6 @@ _PERIODIC = {
     "job_sync_subscriptions": ("sync_subscriptions", "video_sync_interval_hours", 4, 3600),
     "job_reconcile_subscriptions": ("reconcile_subscriptions", "subscription_reconcile_interval_hours", 24, 3600),
     "job_emby_reconcile": ("emby_sync", "emby_sync_interval_minutes", 10, 60),
-    "job_xchina_screenshot_cache": ("cache_xchina_screenshots", "xchina_screenshot_cache_interval_hours", 6, 3600),
     "job_source_recheck": ("recheck_source_resources", "source_recheck_interval_hours", 4, 3600),
 }
 
@@ -160,13 +159,6 @@ def job_reconcile_subscriptions():
     _enqueue_periodic("job_reconcile_subscriptions")
 
 
-def job_cache_xchina_screenshots():
-    if get_setting("xchina_screenshot_cache_enabled", "false").lower() != "true":
-        return
-    batch_size = _setting_int("xchina_screenshot_cache_batch_size", 12, 1, 100)
-    _enqueue_periodic("job_xchina_screenshot_cache", {"batch_size": batch_size})
-
-
 def get_scheduler() -> BackgroundScheduler:
     global _scheduler
     with _lock:
@@ -269,8 +261,6 @@ def _configure_scheduler():
     video_hours = _setting_int("video_sync_interval_hours", 4)
     reconcile_hours = _setting_int("subscription_reconcile_interval_hours", 24)
     emby_minutes = _setting_int("emby_sync_interval_minutes", 10, 5, 24 * 60)
-    screenshot_cache_hours = _setting_int("xchina_screenshot_cache_interval_hours", 6)
-    screenshot_cache_enabled = get_setting("xchina_screenshot_cache_enabled", "false").lower() == "true"
     source_recheck_enabled = get_setting('source_recheck_enabled','true').lower() == 'true'
     emby_scheduled = _emby_auto_sync_ready()
 
@@ -279,7 +269,6 @@ def _configure_scheduler():
     _add_worker(scheduler)
     for job_id in (*_PERIODIC, "job_mdc_auto_bridge"):
         if (not enabled or (job_id == "job_emby_reconcile" and not emby_scheduled)
-                or (job_id == "job_xchina_screenshot_cache" and not screenshot_cache_enabled)
                 or (job_id == 'job_source_recheck' and not source_recheck_enabled)) and scheduler.get_job(job_id):
             scheduler.remove_job(job_id)
 
@@ -338,17 +327,6 @@ def _configure_scheduler():
             coalesce=True,
             max_instances=1,
         )
-        if screenshot_cache_enabled:
-            scheduler.add_job(
-                job_cache_xchina_screenshots,
-                trigger=IntervalTrigger(hours=screenshot_cache_hours),
-                id="job_xchina_screenshot_cache",
-                next_run_time=periodic_next_run(_PERIODIC["job_xchina_screenshot_cache"][0], _period_seconds("job_xchina_screenshot_cache")),
-                name="定时缓存 xChina 截图",
-                replace_existing=True,
-                coalesce=True,
-                max_instances=1,
-            )
 
     if not scheduler.running:
         scheduler.start()
@@ -358,8 +336,7 @@ def _configure_scheduler():
         log_event(
             "INFO",
             f"定时调度器已启动/重载 (演员: {actor_hours}小时, 关注: {video_hours}小时, 订阅全量对账: {reconcile_hours}小时, "
-            f"Emby: {'每' + str(emby_minutes) + '分钟' if emby_scheduled else '关闭'}, "
-            f"xChina 截图: {'每' + str(screenshot_cache_hours) + '小时' if screenshot_cache_enabled else '关闭'})",
+            f"Emby: {'每' + str(emby_minutes) + '分钟' if emby_scheduled else '关闭'})",
             "scheduler",
         )
     else:
@@ -391,7 +368,6 @@ def get_scheduler_status() -> Dict[str, Any]:
         "job_sync_subscriptions": "sync_subscriptions",
         "job_reconcile_subscriptions": "reconcile_subscriptions",
         "job_emby_reconcile": "emby_sync",
-        "job_xchina_screenshot_cache": "cache_xchina_screenshots",
         "job_source_recheck": "recheck_source_resources",
     }
     with get_db() as conn:

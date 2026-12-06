@@ -30,8 +30,6 @@ def get_db():
 
 def init_db():
     with get_db() as conn:
-        from app.xchina_health import init_schema
-        init_schema(conn)
         cursor = conn.cursor()
         
         # 演员标签表
@@ -835,9 +833,7 @@ DEFAULT_SETTINGS = {
     "actor_update_interval_hours": "24",
     "video_sync_interval_hours": "4",
     "subscription_reconcile_interval_hours": "24",
-    "xchina_screenshot_cache_enabled": "false",
-    "xchina_screenshot_cache_interval_hours": "6",
-    "xchina_screenshot_cache_batch_size": "12",
+    "flaresolverr_url": "",
     "auto_push_download": "true"
 }
 
@@ -1246,14 +1242,11 @@ def retry_background_job(job_id: int) -> Dict[str, Any]:
             raise ValueError("只能重新排队失败的后台任务")
         from app.resource_replacement import assert_job_resource_current
         assert_job_resource_current(conn, dict(row))
-        if row['job_type'] == 'xchina_screenshot':
-            from app.xchina_health import work_eligible, source_ready
-            from app.cover_cache import cache_path
-            from pathlib import Path
-            payload = json.loads(row['payload'] or '{}')
-            cached = cache_path(Path(DB_PATH).parent / 'xchina_screenshots', str(payload.get('work_url') or '')).is_file()
-            if not cached and (not work_eligible(str(payload.get('work_id') or '')) or not source_ready('screenshots')):
-                raise ValueError('来源或此作品正在冷却；重新建任务不能绕过滚动下载配额')
+        if row["job_type"] in {
+            "xchina_screenshot", "xchina_profile", "xchina_scan_page",
+            "xchina_source_notice", "xchina_source_probe", "cache_xchina_screenshots",
+        }:
+            raise ValueError("xChina 外站功能已停用，无需重新排队")
         if row["dedupe_key"] and conn.execute(
             "SELECT 1 FROM background_jobs WHERE dedupe_key = ? AND status IN ('queued','running') LIMIT 1",
             (row["dedupe_key"],),

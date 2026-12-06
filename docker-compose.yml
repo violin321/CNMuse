@@ -9,15 +9,11 @@ services:
     ports:
       # Bind to loopback by default; set CNMUSE_BIND_IP=<your-tailnet-ip> on a Tailscale host.
       - "${CNMUSE_BIND_IP:-127.0.0.1}:8000:8000"
-    depends_on:
-      flaresolverr:
-        condition: service_healthy
     volumes:
       - ./data:/app/data
     environment:
       - DATA_DIR=/app/data
       - TZ=Asia/Shanghai
-      - FLARESOLVERR_URL=http://flaresolverr:8191/v1
       # Keep this aligned with the release shown in the CNMuse header.
       - CNMUSE_VERSION=${CNMUSE_VERSION:-1.16.30}
       - CNMUSE_RELEASE_CHANNEL=${CNMUSE_RELEASE_CHANNEL:-stable}
@@ -28,8 +24,10 @@ services:
       - CNMUSE_COOKIE_SECURE=${CNMUSE_COOKIE_SECURE:-false}
       - CNMUSE_TRUST_PROXY_HEADERS=${CNMUSE_TRUST_PROXY_HEADERS:-false}
 
-  # Private companion browser service. No host port, credentials, or CNMuse data mount.
+  # Optional companion browser service (not started by default; enable via `--profile flaresolverr`).
+  # FlareSolverr URL can also be configured directly inside CNMuse Settings without Compose.
   flaresolverr:
+    profiles: ["flaresolverr"]
     image: flaresolverr/flaresolverr:v3.5.2
     restart: unless-stopped
     init: true

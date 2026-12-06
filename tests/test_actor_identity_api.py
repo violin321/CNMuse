@@ -148,16 +148,6 @@ class ActorIdentityApiTests(unittest.TestCase):
             self.assertEqual(result.status_code,409,result.text)
         self.assertEqual(before,(self.snapshot('videos'),self.snapshot('video_actors'),self.snapshot('actors')))
 
-    def test_external_match_scope_uses_group_but_keeps_external_sources(self):
-        self.merge()
-        from app.xchina_service import _match_context
-        with db.get_db() as conn:
-            actor = conn.execute('SELECT * FROM actors WHERE id=1').fetchone()
-            index,_ = _match_context(conn,actor)
-        self.assertEqual(set(index.videos),{1,2,3})
-        self.assertIn('梓怡学妹',index.aliases)
-        self.assertEqual(self.snapshot('actor_external_profiles'),[])
-
     def test_historical_source_name_remains_searchable_after_rename(self):
         self.merge()
         # Same source identity, renamed by a later taxonomy read.

@@ -9,7 +9,7 @@ BOOLEAN_KEYS = frozenset({
     "sync_on_subscribe", "webhook_enabled", "emby_enabled", "emby_auto_sync",
     "cd2_enabled", "mdcng_enabled", "mdcng_auto_trigger",
     "mdcng_fallback_clean", "mdcng_require_metadata_verification", "scheduler_enabled",
-    "xchina_screenshot_cache_enabled", "auto_push_download",
+    "auto_push_download",
     "source_recheck_enabled",
 })
 INTEGER_RANGES = {
@@ -19,8 +19,6 @@ INTEGER_RANGES = {
     "actor_update_interval_hours": (1, 24 * 30),
     "video_sync_interval_hours": (1, 24 * 30),
     "subscription_reconcile_interval_hours": (1, 24 * 30),
-    "xchina_screenshot_cache_interval_hours": (1, 24 * 30),
-    "xchina_screenshot_cache_batch_size": (1, 100),
     "emby_sync_interval_minutes": (5, 24 * 60),
     "mdcng_publish_cooldown_seconds": (30, 3600),
     "mdcng_publish_lock_timeout_seconds": (120, 86400),
@@ -33,11 +31,11 @@ ENUM_VALUES = {
 URL_KEYS = frozenset({
     "base_url", "webhook_url", "bark_server_url", "feishu_webhook_url",
     "emby_server_url", "emby_public_url", "cd2_server_url", "cd2_public_url",
-    "mdcng_server_url", "mdcng_public_url",
+    "mdcng_server_url", "mdcng_public_url", "flaresolverr_url",
 })
 OPTIONAL_URL_KEYS = frozenset({
     "webhook_url", "feishu_webhook_url", "emby_public_url",
-    "cd2_public_url", "mdcng_public_url", "mdcng_server_url",
+    "cd2_public_url", "mdcng_public_url", "mdcng_server_url", "flaresolverr_url",
 })
 PATH_KEYS = frozenset({"cd2_dest_folder", "cd2_staging_folder", "cd2_collection_folder", "mdcng_nfo_root"})
 ALLOWED_PATH_TOKENS = frozenset({"actor", "code", "title"})

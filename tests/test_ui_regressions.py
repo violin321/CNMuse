@@ -14,11 +14,11 @@ class UIRegressionTests(unittest.TestCase):
         cls.library = cls.index.split("<div v-show=\"currentTab === 'videos'\"", 1)[1].split("<!-- ==================== TAB 3", 1)[0]
         cls.rows = cls.index.split("<!-- Dense browsing list.", 1)[1].split("<!-- Cinema Posters Grid", 1)[0]
 
-    def test_missing_preview_is_described_as_work_local_skip(self):
-        self.assertIn('xchinaHealth.coverage.not_provided', self.index)
-        self.assertIn('仅跳过对应作品，不暂停其他作品缓存', self.index)
-        self.assertIn('缺少预览及截图的作品单独跳过', self.index)
-        self.assertNotIn('未提供公开截图 · 已暂停', self.app_js)
+    def test_flaresolverr_optional_setting_input_exists_and_xchina_ui_removed(self):
+        self.assertIn('id="flaresolverr-url"', self.index)
+        self.assertIn('settings.flaresolverr_url', self.index)
+        self.assertNotIn('xchinaHealth.coverage.not_provided', self.index)
+        self.assertNotIn('/api/xchina/status', self.app_js)
 
     def test_all_local_assets_use_the_release_cache_buster(self):
         asset_paths = (

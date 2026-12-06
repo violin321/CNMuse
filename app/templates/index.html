@@ -456,14 +456,13 @@
           <div v-if="actorProfile.loading && !actorProfile.data" class="apple-grouped-card actor-profile-message" role="status">正在读取艺人档案与片库状态…</div>
           <template v-if="actorProfile.data">
             <header class="apple-grouped-card actor-profile-header">
-              <button type="button" class="actor-profile-cover apple-field" aria-label="修改艺人展示图片" @click="openActorExternalDialog('profile')">
+              <div class="actor-profile-cover apple-field">
                 <img v-if="actorPortraitUrl"
                      :src="actorPortraitUrl"
-                     :alt="actorProfile.data.actor.name + (actorUsesExternalAvatar ? ' 头像' : ' 作品封面')"
+                     :alt="actorProfile.data.actor.name + ' 作品封面'"
                      @error="actorImageError" loading="lazy" referrerpolicy="no-referrer"/>
                 <span v-else>{{ actorProfile.data.actor.name.slice(0, 1) }}</span>
-                <i class="ph ph-pencil-simple actor-profile-cover-edit" aria-hidden="true"></i>
-              </button>
+              </div>
               <div class="actor-profile-identity">
                 <div class="actor-profile-title-line">
                   <h2>{{ actorProfile.data.actor.name }}</h2>
@@ -485,7 +484,6 @@
                   <button type="button" class="actor-profile-link" @click="openActorProfileLibrary()">在影视片库查看</button>
                   <a v-if="actorIdentitySourceCount(actorProfile.data.actor) === 1 && actorProfile.data.actor.tag_url && actorProfile.data.actor.tag_url.startsWith('http')"
                      :href="actorProfile.data.actor.tag_url" target="_blank" rel="noopener noreferrer" class="actor-profile-link">来源标签页 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
-                  <button type="button" class="actor-profile-link" @click="openActorExternalDialog(actorProfile.data.actor.xchina_url ? 'profile' : 'link')"><i class="ph ph-identification-card" aria-hidden="true"></i> 外部资料与查漏</button>
                   <button type="button" class="actor-profile-link" @click="openActorIdentity"><i class="ph ph-user-switch" aria-hidden="true"></i> 同一演员与别名</button>
                 </div>
                 <details v-if="actorIdentitySourceCount(actorProfile.data.actor) > 1" class="actor-identity-sources">
@@ -494,17 +492,10 @@
                     <li v-for="source in actorIdentitySources(actorProfile.data.actor)" :key="source.id">
                       <div><strong>{{ source.name }}</strong><a v-if="actorIdentitySourceUrl(source)" :href="actorIdentitySourceUrl(source)" target="_blank" rel="noopener noreferrer" class="actor-profile-link">来源标签页 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></div>
                       <p class="actor-profile-muted">源站 {{ source.video_count || 0 }} 部 · {{ backfillStatusText(source) }}<span v-if="source.last_synced_at"> · 同步 {{ formatTime(source.last_synced_at) }}</span></p>
-                      <p v-if="source.xchina_url" class="actor-profile-muted">该来源已保留独立外站资料与核对记录。</p>
                     </li>
                   </ul>
                 </details>
-                <button v-if="externalProfileBusy || externalScanBusy || actorExternal.error || actorExternal.data?.profile?.error || actorExternal.data?.scan?.error" type="button" class="actor-profile-link actor-external-status" @click="openActorExternalDialog(externalScanBusy || actorExternal.data?.scan?.error ? 'scan' : 'profile')">{{ externalScanBusy ? externalScanLabel : externalProfileBusy ? '外部资料刷新中…' : actorExternal.data?.scan?.status === 'unverified' && !actorExternal.error && !actorExternal.data?.profile?.error ? '作品完整性未确认 · 查看查漏' : '外部资料有异常 · 查看详情' }}</button>
               </div>
-              <small class="actor-profile-cover-caption">{{ actorUsesExternalAvatar ? '外部头像 · 点击图片可更换' : '作品封面 · 点击图片可更换' }}</small>
-              <section v-if="actorBiography" class="actor-profile-biography" aria-label="外部资料简介">
-                <div class="actor-profile-biography-heading"><span>外部简介 <span aria-hidden="true">·</span> xChina</span><button v-if="actorBiographyLong" type="button" class="actor-profile-link" @click="toggleActorBiography" :aria-expanded="actorBiographyExpanded" aria-controls="actor-profile-biography-text">{{ actorBiographyExpanded ? '收起' : '展开' }}<i :class="actorBiographyExpanded ? 'ph ph-caret-up' : 'ph ph-caret-down'" aria-hidden="true"></i></button></div>
-                <p id="actor-profile-biography-text">{{ actorBiographyText }}</p>
-              </section>
             </header>
 
             <section class="apple-grouped-card actor-profile-tracking" aria-label="订阅入库概况">
@@ -982,20 +973,6 @@
               <i class="ph ph-bell-ringing text-sm" aria-hidden="true"></i>
               <span>订阅待入库</span>
               <span class="font-mono text-[10px] opacity-70">{{ stats.subscription_pending_videos || 0 }}</span>
-            </button>
-
-            <!-- Cached screenshots: independent of download / library status. -->
-            <button
-              type="button"
-              @click="toggleCachedScreenshotsFilter"
-              :aria-pressed="videoFilter.screenshot_cache === 'cached'"
-              class="h-8 px-3 rounded-xl apple-interactive-btn text-xs font-semibold inline-flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap"
-              :class="videoFilter.screenshot_cache === 'cached'
-                ? 'apple-theme-selected text-slate-900 dark:text-white'
-                : 'text-slate-700 dark:text-slate-300'"
-              title="仅显示当前同片关联有效且本地截图已缓存的影片；可与其他筛选叠加">
-              <i class="ph ph-images text-sm" aria-hidden="true"></i>
-              <span>已缓存截图</span>
             </button>
 
             <!-- Custom Actor Filter Pill (Popover) -->
@@ -1949,6 +1926,16 @@
                   <span v-if="networkTest.result.elapsed_ms != null">（{{ networkTest.result.elapsed_ms }} ms）</span>
                 </p>
               </div>
+              <div class="space-y-1.5 pt-3 border-t apple-row-divide">
+                <label for="flaresolverr-url" class="block apple-subtext font-medium">FlareSolverr 地址（可选）</label>
+                <input id="flaresolverr-url" type="url" v-model.trim="settings.flaresolverr_url"
+                  placeholder="http://flaresolverr:8191/v1" spellcheck="false" autocomplete="off"
+                  aria-describedby="flaresolverr-url-help"
+                  class="w-full px-3 py-2.5 apple-field rounded-xl font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/40"/>
+                <p id="flaresolverr-url-help" class="text-[11px] apple-subtext leading-relaxed">
+                  非必需项，默认留空即可。Madouqu 主采集不依赖 FlareSolverr；仅当后续扩展需要外部浏览器验证服务时按需填写，无需在 Compose 默认启动该容器。
+                </p>
+              </div>
               <div class="flex flex-wrap gap-2">
                 <a href="https://bitbucket.org/fabuye/madouqu/" target="_blank" rel="noopener noreferrer" class="apple-field rounded-xl px-3 py-2 text-[11px] font-medium flex items-center gap-1.5">
                   <i class="ph ph-book-open"></i><span>永久发布页</span>
@@ -2781,63 +2768,6 @@
                       </label>
                     </div>
                   </div>
-                </div>
-              </section>
-
-              <section class="rounded-2xl apple-field p-3.5" aria-label="xChina 截图自动缓存">
-                <div class="flex items-start gap-3">
-                  <span class="w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-300 flex items-center justify-center flex-shrink-0">
-                    <i class="ph-bold ph-image-square text-base" aria-hidden="true"></i>
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                      <div class="min-w-0">
-                        <h3 class="text-xs font-bold text-slate-900 dark:text-white">xChina 截图自动缓存</h3>
-                        <p class="text-[10px] apple-subtext mt-0.5">仅处理已确认同片的截图；播放器预览均匀取 6 帧、3×2 排列。每部滚动 24 小时原截图至多下载 3 次、预览源图至多 6 张，已有源图复用缓存。</p>
-                      </div>
-                      <div class="flex items-center gap-2 flex-shrink-0">
-                        <button type="button" @click="triggerCacheXchinaScreenshots" :disabled="actionLoading"
-                          class="h-8 px-3 rounded-full apple-interactive-btn text-[11px] font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40 active:scale-95 transition whitespace-nowrap">
-                          <i class="ph ph-play mr-1" aria-hidden="true"></i>立即缓存
-                        </button>
-                        <label class="apple-switch" title="开启后按周期自动缓存">
-                          <input type="checkbox" v-model="settings.xchina_screenshot_cache_enabled" true-value="true" false-value="false" aria-label="启用 xChina 截图自动缓存">
-                          <span class="apple-slider"></span>
-                        </label>
-                      </div>
-                    </div>
-                    <div class="mt-3 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] gap-2.5 items-end">
-                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[10px] apple-subtext">
-                        <span><b class="text-slate-700 dark:text-slate-300">上次：</b>{{ schedulerLastRunLabel('job_xchina_screenshot_cache') }}</span>
-                        <span><b class="text-slate-700 dark:text-slate-300">下次：</b>{{ schedulerNextRunLabel('job_xchina_screenshot_cache') }}</span>
-                      </div>
-                      <label class="relative block">
-                        <span class="sr-only">截图缓存周期（小时）</span>
-                        <input id="xchina-screenshot-cache-interval" type="number" min="1" max="720" step="1" inputmode="numeric" v-model.number="settings.xchina_screenshot_cache_interval_hours" class="w-full h-9 pl-2.5 pr-9 apple-field rounded-xl text-center text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"/>
-                        <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] apple-subtext pointer-events-none">小时</span>
-                      </label>
-                      <label class="relative block">
-                        <span class="sr-only">每轮截图缓存数量</span>
-                        <input id="xchina-screenshot-cache-batch" type="number" min="1" max="100" step="1" inputmode="numeric" v-model.number="settings.xchina_screenshot_cache_batch_size" class="w-full h-9 pl-2.5 pr-9 apple-field rounded-xl text-center text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"/>
-                        <span class="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] apple-subtext pointer-events-none">张/轮</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-                <div class="xchina-source-health" aria-label="xChina 来源健康状态">
-                  <div class="xchina-health-title"><strong>外部来源健康</strong><button type="button" class="actor-profile-link" @click="fetchXchinaHealth">刷新状态</button></div>
-                  <p v-if="xchinaHealthError" role="status">{{ xchinaHealthError }}</p>
-                  <template v-if="xchinaHealth">
-                    <div v-for="(source, capability) in xchinaHealth.sources" :key="capability" class="xchina-health-source">
-                      <strong>{{ capability === 'metadata' ? '资料 / 作品列表' : '作品截图' }}：{{ xchinaSourceLabel(source.state) }}</strong>
-                      <p>最近成功：{{ xchinaSourceTime(source.last_success) }}<template v-if="source.next_retry"> · 下次单次探测：{{ xchinaSourceTime(source.next_retry) }}</template></p>
-                      <p v-if="source.error" role="status">{{ source.error }}</p>
-                    </div>
-                    <p>已缓存 {{ xchinaHealth.coverage.cached }} / {{ xchinaHealth.coverage.confirmed }} 部 · 缺少 {{ xchinaHealth.coverage.missing }} · 冷却 {{ xchinaHealth.coverage.cooldown }} · 当前可排队 {{ xchinaHealth.coverage.eligible }}</p>
-                    <p>缺少预览 {{ xchinaHealth.coverage.not_provided }} 部：仅跳过对应作品，不暂停其他作品缓存。</p>
-                    <p>最近缓存成功：{{ xchinaHealth.last_cached_job_at ? formatTime(xchinaHealth.last_cached_job_at) : '暂无' }}。批次完成仅表示排队完成，不表示图片下载成功。</p>
-                    <p>旧缓存始终优先；缺少预览及截图的作品单独跳过并缓存此结果 7 天。来源网络或结构异常时才暂停，并由后台恢复探测确认。</p>
-                  </template>
                 </div>
               </section>
 
@@ -3905,155 +3835,6 @@
       </transition>
     </teleport>
 
-    <!-- Teleport prevents ancestor transforms from shifting the dialog on narrow screens. -->
-    <teleport to="body">
-      <transition name="actor-dialog">
-        <div v-if="actorExternalDialog.show && actorProfile.data" class="actor-external-overlay" @click.self="closeActorExternalDialog()">
-          <section ref="actorExternalDialogRef" class="actor-external-dialog" role="dialog" aria-modal="true" aria-labelledby="actor-external-title" tabindex="-1" @keydown="actorExternalDialogKeydown">
-            <header class="actor-external-dialog-header">
-              <div><h2 id="actor-external-title">外部资料与查漏</h2><p>{{ actorProfile.data.actor.name }} · 独立参考资料</p></div>
-              <button type="button" class="actor-external-close apple-field" aria-label="关闭外部资料与查漏" :disabled="actorReferenceEditor.saving" @click="closeActorExternalDialog()"><i class="ph ph-x" aria-hidden="true"></i></button>
-            </header>
-            <div class="actor-external-tabs" role="tablist" aria-label="外部资料功能">
-              <button id="external-profile-tab" type="button" role="tab" :aria-selected="actorExternalDialog.tab === 'profile'" :tabindex="actorExternalDialog.tab === 'profile' ? 0 : -1" aria-controls="external-profile-panel" @click="actorExternalDialog.tab = 'profile'">资料与图片</button>
-              <button id="external-scan-tab" type="button" role="tab" :aria-selected="actorExternalDialog.tab === 'scan'" :tabindex="actorExternalDialog.tab === 'scan' ? 0 : -1" aria-controls="external-scan-panel" @click="actorExternalDialog.tab = 'scan'">辅助查漏</button>
-              <button id="external-link-tab" type="button" role="tab" :aria-selected="actorExternalDialog.tab === 'link'" :tabindex="actorExternalDialog.tab === 'link' ? 0 : -1" aria-controls="external-link-panel" @click="actorExternalDialog.tab = 'link'">关联设置</button>
-            </div>
-            <div class="actor-external-dialog-body actor-external" :aria-busy="actorExternal.loading">
-              <p v-if="actorExternal.error" class="actor-external-warning" role="alert">{{ actorExternal.error }} <button type="button" class="actor-profile-link" @click="fetchActorExternal()">重试读取</button></p>
-              <p v-if="actorExternal.loading && !actorExternal.data" class="actor-profile-muted" role="status">正在读取外部资料…</p>
-              <section v-show="actorExternalDialog.tab === 'profile'" id="external-profile-panel" role="tabpanel" aria-labelledby="external-profile-tab">
-                <div class="actor-external-section-title"><div><h3>艺人展示图片</h3><p>选择即保存，同步到名录、最近关注和追踪页。</p></div></div>
-                <div class="actor-portrait-options" role="group" aria-label="艺人展示图片来源" :aria-busy="actorExternal.busy === 'avatar'">
-                  <button type="button" class="actor-portrait-option" :aria-pressed="!actorProfile.data.actor.avatar_selected" :disabled="!!actorExternal.busy || actorReferenceEditor.saving" @click="selectExternalAvatar(false)">
-                    <span class="actor-portrait-preview apple-field"><img v-if="actorCoverUrl(actorProfile.data.actor)" :src="actorCoverUrl(actorProfile.data.actor)" alt="作品封面预览" @error="actorImageError"><i v-else class="ph ph-image" aria-hidden="true"></i></span>
-                    <span><strong>作品封面</strong><small>{{ actorCoverUrl(actorProfile.data.actor) ? '使用最新作品图片' : '暂无封面，显示姓名首字' }}</small></span>
-                    <i :class="!actorProfile.data.actor.avatar_selected ? 'ph-fill ph-check-circle' : 'ph ph-circle'" aria-hidden="true"></i>
-                  </button>
-                  <button type="button" class="actor-portrait-option" :aria-pressed="!!actorProfile.data.actor.avatar_selected" :disabled="!externalAvatarAvailable || !!actorExternal.busy || actorReferenceEditor.saving" @click="selectExternalAvatar(true)">
-                    <span class="actor-portrait-preview apple-field"><img v-if="externalAvatarAvailable" :src="actorExternal.data.profile.avatar_url" alt="外部头像预览" @error="actorImageError"><i v-else class="ph ph-user" aria-hidden="true"></i></span>
-                    <span><strong>外部头像</strong><small>{{ externalAvatarAvailable ? '来自已关联的资料' : '刷新资料后可选择' }}</small></span>
-                    <i :class="actorProfile.data.actor.avatar_selected ? 'ph-fill ph-check-circle' : 'ph ph-circle'" aria-hidden="true"></i>
-                  </button>
-                </div>
-                <p class="actor-profile-muted actor-portrait-hint" role="status">{{ actorExternal.busy === 'avatar' ? '正在保存图片选择…' : actorExternal.notice || '只改变艺人展示图片，不修改任何影片封面。' }}</p>
-                <p v-if="actorProfile.data.actor.avatar_selected && !externalAvatarAvailable" class="actor-external-warning">外部头像暂不可用，已回退到作品封面。请刷新外部资料后重试。</p>
-                <div class="actor-external-reference">
-                  <div class="actor-external-section-title">
-                    <div><h3>xChina 参考资料</h3><p>{{ actorProfile.data.actor.xchina_url ? '已人工关联 · 不覆盖本站艺人档案' : '尚未关联外部资料' }}</p></div>
-                    <button v-if="actorProfile.data.actor.xchina_url" type="button" class="actor-external-button apple-field" :disabled="!!actorExternal.busy || externalProfileBusy" @click="queueActorExternal('profile')"><i class="ph ph-arrows-clockwise" aria-hidden="true"></i>{{ externalProfileBusy ? (actorExternal.data?.profile?.job_status === 'queued' ? '已排队…' : '刷新中…') : '刷新资料' }}</button>
-                    <button v-else type="button" class="actor-external-button apple-field" @click="actorExternalDialog.tab = 'link'">去关联</button>
-                  </div>
-                  <p v-if="externalProfileBusy" class="actor-profile-muted" role="status">{{ actorExternal.data.profile.job_status === 'queued' ? '资料刷新已排队，等待后台处理。' : '正在获取外部资料，源站验证可能需要约 1 分钟。' }}完成后自动更新卡片简介。{{ actorExternal.data.profile.avatar_auto_select ? '有可用外部头像将默认使用；现在选择作品封面可取消默认切换。' : '保留当前头像选择。' }}</p>
-                  <div v-if="actorExternal.data?.profile?.updated_at" class="actor-external-profile">
-                    <div class="actor-external-profile-copy"><strong>{{ actorExternal.data.profile.name }}</strong><p class="actor-profile-muted">资料更新 {{ formatTime(actorExternal.data.profile.updated_at) }}</p><p v-if="actorExternal.data.profile.tags?.length" class="actor-profile-muted">{{ actorExternal.data.profile.tags.join(' / ') }}</p></div>
-                    <p v-if="actorExternal.data.profile.retained_fields?.length" class="actor-profile-muted">新来源未提供 {{ actorExternal.data.profile.retained_fields.includes('description') ? '简介' : '标签' }}，以下保留历史资料，未清空。</p><details v-if="actorExternal.data.profile.description" class="actor-external-description"><summary>查看源站简介</summary><p>{{ actorExternal.data.profile.description }}</p></details>
-                  </div>
-                  <p v-else-if="!externalProfileBusy" class="actor-profile-muted">{{ actorProfile.data.actor.xchina_url ? '刷新资料后，可预览头像、简介与标签，再决定是否使用。' : '请先人工确认同一艺人的资料链接，再获取头像与资料。' }}</p>
-                  <p v-if="actorExternal.data?.profile?.error" class="actor-external-warning" role="status">{{ actorExternal.data.profile.error }}</p>
-                </div>
-              </section>
-              <section v-show="actorExternalDialog.tab === 'scan'" id="external-scan-panel" role="tabpanel" aria-labelledby="external-scan-tab">
-                <div class="actor-external-section-title"><div><h3>外部作品核对</h3><p>按标题相似度核对；唯一候选达到 80% 会自动确认，编号仅保留原站信息，不参与匹配。</p></div><button v-if="actorProfile.data.actor.xchina_url" type="button" class="actor-external-button apple-field" :disabled="!!actorExternal.busy || externalScanBusy" @click="queueActorExternal('scan')">{{ externalScanBusy ? '核查中…' : actorExternal.data?.scan ? '重新核查' : '开始核查' }}</button><button v-else type="button" class="actor-external-button apple-field" @click="actorExternalDialog.tab = 'link'">先关联资料</button></div>
-              <div v-if="actorExternal.data?.scan" class="actor-external-inventory">
-                <div class="actor-external-progress" aria-live="polite">
-                  <strong>{{ externalScanLabel }}</strong>
-                  <time v-if="actorExternal.data.scan.finished_at">{{ formatTime(actorExternal.data.scan.finished_at) }}</time>
-                </div>
-                <progress v-if="externalScanBusy" :value="actorExternal.data.scan.pages_scanned" :max="actorExternal.data.scan.total_pages || 1" aria-label="外部作品分页进度"></progress>
-                <p v-if="actorExternal.data.scan.error" role="status" class="actor-external-warning">{{ actorExternal.data.scan.error }}</p>
-                <p v-if="actorExternal.data.scan.status !== 'unverified'" class="actor-profile-muted">{{ actorExternal.data.scan.status === 'complete' ? '已遍历本次全部分页，仍需人工核对匹配结果。' : '以下仅为已扫描部分，不能据此判断没有遗漏。' }} 外站日期与编号可能缺失；不直接计入订阅范围。</p>
-                <p v-if="actorExternal.data.stale" class="actor-external-warning" role="status">本次核查未能替代历史结果。以下保留 {{ formatTime(actorExternal.data.last_usable_at) }} 的历史资料与人工对应，只读展示，不代表来源当前完整。</p>
-                <p class="actor-external-review-scope">标题候选仅限当前艺人。确认只保存对应关系，不改变入库状态、不触发转存；确认后会排队自动缓存外站截屏。</p>
-                <div class="actor-external-filters" aria-label="外部作品匹配结果">
-                  <button type="button" :aria-pressed="actorExternal.filter === 'review'" @click="filterExternalWorks('review')">待核对 <b>{{ actorExternal.data.counts.review }}</b></button>
-                  <button type="button" :aria-pressed="actorExternal.filter === 'title_candidate'" @click="filterExternalWorks('title_candidate')">标题候选 <b>{{ actorExternal.data.counts.title_candidate }}</b></button>
-                  <button type="button" :aria-pressed="actorExternal.filter === 'unmatched'" @click="filterExternalWorks('unmatched')">未找到候选 <b>{{ actorExternal.data.counts.unmatched }}</b></button>
-                  <button type="button" :aria-pressed="actorExternal.filter === 'confirmed'" @click="filterExternalWorks('confirmed')">人工确认 <b>{{ actorExternal.data.counts.confirmed }}</b></button>
-                </div>
-                <p v-if="actorExternal.reviewNotice" class="actor-external-review-notice" role="status">{{ actorExternal.reviewNotice }} <button v-if="actorExternal.reviewJump && actorExternal.filter !== actorExternal.reviewJump" type="button" class="actor-profile-link" @click="filterExternalWorks(actorExternal.reviewJump)">{{ actorExternal.reviewJump === 'confirmed' ? '查看已确认 / 撤销' : '查看待核对' }}</button></p>
-                <ul v-if="actorExternal.data.works.length" class="actor-external-works actor-external-comparisons" :aria-busy="actorExternal.busy.startsWith('match:')">
-                  <li v-for="work in actorExternal.data.works" :key="work.url" class="actor-external-comparison">
-                    <div class="actor-external-work-heading"><span class="actor-external-eyebrow">xChina · 标题核对</span><span class="actor-external-match-label" :data-state="work.match_status">{{ ({ confirmed: '已确认同片', title_candidate: '待人工核对', unmatched: '未找到候选' })[work.match_status] }}</span><button v-if="work.screenshot" type="button" class="actor-profile-link actor-external-source-link" @click="openScreenshotViewer([work.screenshot], work.local_video?.cover_url || work.candidates?.[0]?.cover_url)">站内预览 <i class="ph ph-image" aria-hidden="true"></i></button><a :href="work.url" target="_blank" rel="noopener noreferrer" class="actor-profile-link actor-external-source-link" :aria-label="'打开外站作品页，核对 ' + work.title">原站作品 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></div>
-                    <p class="actor-external-source-title">{{ work.title }}</p>
-                    <p v-if="work.match_status === 'title_candidate' || work.match_status === 'confirmed'" class="actor-external-screenshot-note">截屏仅在点击预览时获取；确认后可在影视片库复核，不作为自动入库依据。</p>
-                    <p v-if="work.review_notice" class="actor-external-warning">{{ work.review_notice }}</p>
-                    <div v-if="work.local_video" class="actor-external-local-match">
-                      <div class="actor-external-work-heading"><span class="actor-external-eyebrow">本地片库</span><span class="actor-external-local-state">{{ work.local_video.in_emby ? '已入库' : '未入库' }}</span></div>
-                      <div class="actor-external-local-content"><span class="actor-external-local-cover" aria-hidden="true"><img v-if="work.local_video.cover_url && !work.local_video.imageFailed" :src="getCoverUrl(work.local_video.cover_url, 'avatar')" alt="" loading="lazy" @error="work.local_video.imageFailed = true"><i v-else class="ph ph-film-strip"></i></span><p>{{ work.local_video.title }}</p></div>
-                      <div v-if="work.match_status === 'confirmed'" class="actor-external-review-actions"><span>仅确认作品对应关系</span><button type="button" class="actor-external-review-button" :disabled="work.read_only || !!actorExternal.busy || actorExternal.loading" @click="reviewActorExternal(work, work.local_video, 'undo')">{{ actorExternal.busy === 'match:' + work.url + ':' + work.local_video.id ? '撤销中…' : '撤销确认' }}</button></div>
-                    </div>
-                    <div v-for="candidate in work.candidates" :key="candidate.id" class="actor-external-local-match">
-                      <div class="actor-external-work-heading"><span class="actor-external-eyebrow">本地候选</span><span class="actor-external-local-state">{{ candidate.in_emby ? '已入库' : '未入库' }}</span></div>
-                      <div class="actor-external-local-content"><span class="actor-external-local-cover" aria-hidden="true"><img v-if="candidate.cover_url && !candidate.imageFailed" :src="getCoverUrl(candidate.cover_url, 'avatar')" alt="" loading="lazy" @error="candidate.imageFailed = true"><i v-else class="ph ph-film-strip"></i></span><p>{{ candidate.title }}</p></div>
-                      <p class="actor-external-match-reason">{{ candidate.reasons.join('；') }}</p>
-                      <p v-for="warning in candidate.warnings" :key="warning" class="actor-external-warning">{{ warning }}</p>
-                      <div class="actor-external-review-actions"><button type="button" class="actor-external-review-button" :disabled="work.read_only || !!actorExternal.busy || actorExternal.loading" @click="reviewActorExternal(work, candidate, 'reject')">不是同片</button><button type="button" class="actor-external-review-button actor-external-review-confirm" :disabled="work.read_only || !!actorExternal.busy || actorExternal.loading" @click="reviewActorExternal(work, candidate, 'confirm')">{{ actorExternal.busy === 'match:' + work.url + ':' + candidate.id ? '保存中…' : '确认同片' }}</button></div>
-                    </div>
-                    <p v-if="work.unmatched_reason" class="actor-external-match-reason">{{ work.unmatched_reason }}</p>
-                    <details v-if="work.rejected_candidates.length" class="actor-external-rejected">
-                      <summary>已排除 {{ work.rejected_candidates.length }} 个候选 · 可撤销</summary>
-                      <div v-for="candidate in work.rejected_candidates" :key="candidate.id" class="actor-external-local-match"><span class="actor-external-eyebrow">候选已排除</span><p>{{ candidate.title }}</p><div class="actor-external-review-actions"><button type="button" class="actor-external-review-button" :disabled="work.read_only || !!actorExternal.busy || actorExternal.loading" @click="reviewActorExternal(work, candidate, 'undo')">撤销排除</button></div></div>
-                    </details>
-                  </li>
-                </ul>
-                <p v-else class="actor-profile-muted">当前筛选暂无记录；{{ actorExternal.data.scan.status === 'complete' ? '不等于订阅范围内全部影片均已入库。' : '当前只读到部分作品，可重新核查，不能据此认定全部齐全。' }}</p>
-                <div v-if="actorExternal.data.total > actorExternal.data.limit" class="actor-profile-pagination">
-                  <button type="button" class="apple-field" :disabled="actorExternal.loading || actorExternal.page <= 1" @click="fetchActorExternal(actorExternal.page - 1)">上一页</button>
-                  <span>{{ actorExternal.page }} / {{ Math.ceil(actorExternal.data.total / actorExternal.data.limit) }} 页</span>
-                  <button type="button" class="apple-field" :disabled="actorExternal.loading || actorExternal.page * actorExternal.data.limit >= actorExternal.data.total" @click="fetchActorExternal(actorExternal.page + 1)">下一页</button>
-                </div>
-              </div>
-              <p v-else-if="actorProfile.data.actor.xchina_url" class="actor-profile-muted">手动查漏会读取源站提供的作品分页。编号不参与匹配；当前艺人片库内的唯一标题候选达到 80% 会自动确认，存在歧义时再由你确认；不自动补片或转存。</p>
-                <p v-if="!actorProfile.data.actor.xchina_url" class="actor-profile-muted">关联同一艺人的外部资料后，即可查看独立的作品核对结果。</p>
-              </section>
-              <section v-show="actorExternalDialog.tab === 'link'" id="external-link-panel" role="tabpanel" aria-labelledby="external-link-tab">
-                <form class="actor-name-search" @submit.prevent="searchActorReference" :aria-busy="actorNameSearch.loading">
-                  <div class="actor-external-section-title"><div><h3>按名字寻找资料</h3><p>只检索艺人资料；姓名相同也请先核对身份。</p></div><i class="ph ph-magnifying-glass" aria-hidden="true"></i></div>
-                  <label for="actor-reference-search" class="sr-only">搜索艺人姓名或别名</label>
-                  <div class="actor-name-search-input">
-                    <input id="actor-reference-search" v-model="actorNameSearch.query" @input="resetActorNameSearch" type="search" maxlength="30" autocomplete="off" :disabled="actorReferenceEditor.saving" placeholder="输入姓名或别名" class="apple-field" aria-describedby="actor-name-search-status">
-                    <button type="submit" class="actor-external-button apple-field" :disabled="actorNameSearch.loading || actorReferenceEditor.saving || !actorNameSearch.query.trim()">{{ actorNameSearch.loading ? '搜索中…' : '搜索' }}</button>
-                  </div>
-                  <div v-if="actorNameSearchSuggestions.length > 1" class="actor-name-suggestions" aria-label="可用的姓名与别名"><span>也可以试试</span><button v-for="name in actorNameSearchSuggestions" :key="name" type="button" @click="useActorSearchName(name)" :disabled="actorReferenceEditor.saving" :aria-pressed="actorNameSearch.query === name">{{ name }}</button></div>
-                  <p id="actor-name-search-status" class="actor-name-search-status" role="status" aria-live="polite">
-                    <template v-if="actorNameSearch.loading">正在查询 xChina，源站验证可能需要约 1 分钟。可继续编辑链接或关闭弹窗。</template>
-                    <template v-else-if="actorNameSearch.searched && !actorNameSearch.candidates.length">未找到可关联的艺人资料。试试别名或更短的名字，也可手动填写链接；有作品不代表有独立艺人页。</template>
-                    <template v-else-if="actorNameSearch.searched">找到 {{ actorNameSearch.candidates.length }} 个资料候选{{ actorNameSearch.cached ? ' · 使用最近 15 分钟内的缓存' : '' }}。{{ actorNameSearch.hasMore ? '源站还有更多结果，建议缩小姓名范围。' : '选择后请点「保存并刷新」。' }}</template>
-                    <template v-else>默认填入当前姓名，仅点击搜索时查询，不自动关联。</template>
-                  </p>
-                  <p v-if="actorNameSearch.error" role="alert" class="actor-external-warning">{{ actorNameSearch.error }}</p>
-                  <ul v-if="actorNameSearch.candidates.length" class="actor-name-results" aria-label="艺人资料候选">
-                    <li v-for="candidate in actorNameSearch.candidates" :key="candidate.url" class="actor-name-result" :class="{ 'is-selected': actorReferenceEditor.url.trim() === candidate.url }">
-                      <span class="actor-name-avatar" aria-hidden="true">
-                        <img v-if="candidate.avatar_url && !candidate.avatarFailed" :src="candidate.avatar_url" alt="" width="40" height="40" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="actorSearchAvatarError(candidate)">
-                        <span v-else>{{ candidate.name.slice(0, 1) }}</span>
-                      </span>
-                      <div><strong>{{ candidate.name }}</strong><small>{{ candidate.match === 'exact' ? '名称相同 · 待核对' : candidate.match === 'partial' ? '名称相近 · 待核对' : '源站候选 · 待核对' }}</small></div>
-                      <a :href="candidate.url" target="_blank" rel="noopener noreferrer" class="actor-profile-link" :aria-label="'核对 ' + candidate.name + ' 的源站资料'">核对 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a>
-                      <button type="button" :disabled="actorReferenceEditor.saving" :aria-pressed="actorReferenceEditor.url.trim() === candidate.url" :aria-label="'选择 ' + candidate.name + ' 的资料链接'" @click="chooseActorSearchCandidate(candidate)">{{ actorReferenceEditor.url.trim() === candidate.url ? '已选' : '选择' }}</button>
-                    </li>
-                  </ul>
-                  <p v-if="actorNameSearch.selectedName" class="actor-name-selection" role="status">已填入「{{ actorNameSearch.selectedName }}」的链接，请点「保存并刷新」确认。</p>
-                </form>
-                <form class="actor-external-form" @submit.prevent="saveActorReference">
-                  <div class="actor-external-section-title"><div><h3>确认关联</h3><p>确认后自动抓取资料，有可用外部头像将默认使用；可随时切回作品封面，不启动查漏。</p></div></div>
-                  <label for="actor-reference-url">艺人资料页链接</label>
-                  <input id="actor-reference-url" type="url" v-model="actorReferenceEditor.url" @input="actorReferenceEditor.error = ''; actorNameSearch.selectedName = ''" :aria-invalid="!!actorReferenceEditor.error" :disabled="actorReferenceEditor.saving" placeholder="https://xchina.co/model/id-….html" class="apple-field">
-                  <label for="actor-reference-aliases">该站别名 <span>可选</span></label>
-                  <input id="actor-reference-aliases" type="text" v-model="actorReferenceEditor.aliases" @input="actorReferenceEditor.error = ''" :disabled="actorReferenceEditor.saving" placeholder="多个别名用顿号隔开" class="apple-field">
-                  <p v-show="actorReferenceEditor.error" role="alert" class="actor-external-warning">{{ actorReferenceEditor.error }}</p>
-                  <p class="actor-profile-muted">更换或清空链接会清除旧资料、查漏及人工核对记录，恢复作品封面。取消关联时请一并清空别名；不会改变订阅和片库。</p>
-                  <div class="actor-external-form-footer"><a v-if="actorProfile.data.actor.xchina_url" :href="actorProfile.data.actor.xchina_url" target="_blank" rel="noopener noreferrer" class="actor-profile-link">查看已关联资料 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a><button type="submit" class="actor-external-button actor-external-primary" :disabled="actorReferenceEditor.saving || !!actorExternal.busy || (!actorReferenceEditor.url.trim() && !actorProfile.data.actor.xchina_url)">{{ actorReferenceEditor.saving ? '提交中…' : (!actorReferenceEditor.url.trim() && actorProfile.data.actor.xchina_url ? '取消关联' : '保存并刷新') }}</button></div>
-                </form>
-              </section>
-            </div>
-            <footer class="actor-external-dialog-footer"><i class="ph ph-info" aria-hidden="true"></i><span>独立参考，不计入订阅与入库统计。关闭弹窗不会取消后台任务。</span></footer>
-          </section>
-        </div>
-      </transition>
-    </teleport>
-
     <transition name="sheet">
       <div v-if="workbenchPreview.show" class="fixed inset-0 z-[110] bg-black/65 flex items-end sm:items-center justify-center sm:p-4" @click.self="closeWorkbenchPreview">
         <section id="workbench-resource-preview-dialog" role="dialog" aria-modal="true" aria-labelledby="workbench-resource-preview-title" tabindex="-1" @keydown="workbenchPreviewKey"
@@ -4605,27 +4386,6 @@
         </section>
       </div>
     </transition>
-
-    <!-- Teleport avoids the inert actor workspace and narrow-screen stacking contexts. -->
-    <teleport to="body">
-    <div v-if="screenshotViewer.show" class="external-screenshot-backdrop" @click.self="closeScreenshotViewer">
-      <section ref="screenshotDialogRef" class="external-screenshot-dialog" role="dialog" aria-modal="true" aria-labelledby="external-screenshot-title" tabindex="-1">
-        <header class="external-screenshot-header">
-          <div><p class="actor-external-eyebrow">xChina · 人工复核</p><h2 id="external-screenshot-title">作品截屏</h2></div>
-          <button type="button" class="external-screenshot-close" @click="closeScreenshotViewer" aria-label="关闭截屏预览"><i class="ph ph-x" aria-hidden="true"></i></button>
-        </header>
-        <p class="external-screenshot-title">{{ currentScreenshot?.title }}</p>
-        <div class="external-screenshot-layout">
-          <div class="external-screenshot-frame"><span>外站截屏</span><img v-if="!screenshotViewer.failed && currentScreenshot" :key="currentScreenshot.image_url" :src="currentScreenshot.image_url" :class="{ 'is-loading': screenshotViewer.loading }" alt="外部作品截屏，仅供人工核对" @load="screenshotViewer.loading = false" @error="screenshotViewer.loading = false; screenshotViewer.failed = true"><p v-if="screenshotViewer.loading" class="external-screenshot-loading" role="status">正在按需读取截屏…</p><p v-if="screenshotViewer.failed">截屏暂不可用，可前往原站查看。</p></div>
-          <div v-if="screenshotViewer.localCover" class="external-screenshot-frame"><span>本地封面</span><img :src="getCoverUrl(screenshotViewer.localCover, 'card')" alt="本地作品封面"></div>
-        </div>
-        <footer class="external-screenshot-footer">
-          <p>画面仅作人工对照；确认同片不代表已下载或入库。</p>
-          <div><button v-if="screenshotViewer.sources.length > 1" type="button" class="actor-external-review-button" @click="stepScreenshot(-1)">上一张</button><span v-if="screenshotViewer.sources.length > 1">{{ screenshotViewer.index + 1 }} / {{ screenshotViewer.sources.length }}</span><button v-if="screenshotViewer.sources.length > 1" type="button" class="actor-external-review-button" @click="stepScreenshot(1)">下一张</button><a v-if="currentScreenshot" :href="currentScreenshot.source_url" target="_blank" rel="noopener noreferrer" class="actor-profile-link">前往原站 <i class="ph ph-arrow-up-right" aria-hidden="true"></i></a></div>
-        </footer>
-      </section>
-    </div>
-    </teleport>
 
     <!-- Apple Native Toast Stack -->
     <div class="fixed bottom-18 sm:bottom-6 right-4 sm:right-6 z-[110] flex flex-col space-y-2 pointer-events-none">

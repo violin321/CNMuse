@@ -339,11 +339,6 @@
           }
         };
         const actorProfile = reactive({ id: null, data: null, loading: false, error: '', scope: 'pending', stage: 'all', page: 1 });
-        const actorReferenceEditor = reactive({ saving: false, url: '', aliases: '', error: '' });
-        const actorNameSearch = reactive({ query: '', loading: false, candidates: [], error: '', searched: false, hasMore: false, cached: false, selectedName: '' });
-        let actorNameSearchRequest = 0;
-        let actorNameSearchController = null;
-        const actorExternalDialog = reactive({ show: false, tab: 'profile' });
         const actorIdentity = reactive({ show: false, loading: false, saving: false, searching: false,
           actor: null, query: '', candidates: [], searched: false, target: null, primary: 'current',
           preview: null, detachSource: null, error: '' });
@@ -413,7 +408,6 @@
           };
         }, { flush: 'post' });
 
-        const actorExternalDialogRef = ref(null);
         let actorProfileRequest = 0;
         const actorProfileStages = [
           { id: 'missing_magnet', label: '缺少磁力' },
@@ -2722,8 +2716,6 @@
                 url.searchParams.set('actor', String(canonicalId));
                 window.history.replaceState({}, '', url);
               }
-              ++actorExternalRequest;
-              fetchActorExternal(1);
             }
           } catch (error) {
             if (requestId === actorProfileRequest) actorProfile.error = error.message || '加载失败，请稍后重试';
@@ -2780,8 +2772,7 @@
           }
         };
         const openActorIdentity = async () => {
-          if (!actorProfile.data?.actor || actorIdentity.saving || actorReferenceEditor.saving) return;
-          closeActorExternalDialog(true);
+          if (!actorProfile.data?.actor || actorIdentity.saving) return;
           closeActorIdentity(true);
           Object.assign(actorIdentity, { show: true, actor: actorProfile.data.actor, query: '', primary: 'current' });
           await readActorIdentity();
@@ -2939,373 +2930,27 @@
           }
         };
 
-        const actorExternal = reactive({ data: null, loading: false, error: '', busy: '', notice: '', reviewNotice: '', reviewJump: '', page: 1, filter: 'review' });
-        let actorExternalRequest = 0;
-        let actorExternalAction = 0;
-        const externalProfileBusy = computed(() => ['queued', 'running'].includes(actorExternal.data?.profile?.job_status));
-        const externalScanBusy = computed(() => ['queued', 'running'].includes(actorExternal.data?.scan?.status));
-        const actorBiography = computed(() => {
-          const linkedUrl = actorProfile.data?.actor?.xchina_url;
-          const profile = actorExternal.data?.profile;
-          if (!linkedUrl || profile?.source_url !== linkedUrl || typeof profile?.description !== 'string') return '';
-          const text = profile.description.trim();
-          return /^这个人很懒[，,\s]*什么都没留下[。.!！\s]*$/.test(text) ? '' : text;
-        });
-        const actorBiographyLong = computed(() => Array.from(actorBiography.value).length > 96);
-        // Key expansion to the actor, association and text, not to the shared view.
-        const expandedActorBiography = ref('');
-        const actorBiographyKey = computed(() => JSON.stringify([actorProfile.id, actorProfile.data?.actor?.xchina_url, actorBiography.value]));
-        const actorBiographyExpanded = computed(() => expandedActorBiography.value === actorBiographyKey.value);
-        const actorBiographyText = computed(() => actorBiographyLong.value && !actorBiographyExpanded.value
-          ? Array.from(actorBiography.value).slice(0, 96).join('') + '…' : actorBiography.value);
-        const toggleActorBiography = () => { expandedActorBiography.value = actorBiographyExpanded.value ? '' : actorBiographyKey.value; };
         // Share one portrait policy across the directory, recent follows and profile.
-        // A broken external image falls back to the existing cover, never a broken <img>.
         const failedActorImages = reactive({});
         const actorCoverUrl = (actor, size = 'avatar') => {
           const url = actor?.cover_url ? getCoverUrl(actor.cover_url, size) : '';
           return failedActorImages[url] ? '' : url;
         };
-        const usableExternalAvatar = (actor) => {
-          const url = actor?.external_avatar_url || '';
-          return url.startsWith('/api/actors/' + actor?.id + '/external-avatar?') && !failedActorImages[url] ? url : '';
-        };
-        const getActorPortraitUrl = (actor, size = 'avatar') => (actor?.avatar_selected && usableExternalAvatar(actor)) || actorCoverUrl(actor, size);
+        const getActorPortraitUrl = (actor, size = 'avatar') => actorCoverUrl(actor, size);
         const actorImageError = (event) => {
           const url = event.target.getAttribute('src');
           if (url) failedActorImages[url] = true;
         };
-        const applyActorPortrait = (id, profile) => {
-          const fields = { external_avatar_url: profile?.avatar_url || null, avatar_selected: !!profile?.avatar_selected };
-          for (const actor of [...actors.value, ...allSubscribedActors.value, actorProfile.data?.actor]) {
-            if (actor && actor.id === id) Object.assign(actor, fields);
-          }
-        };
-        const actorUsesExternalAvatar = computed(() => !!(actorProfile.data?.actor?.avatar_selected && usableExternalAvatar(actorProfile.data.actor)));
         const actorPortraitUrl = computed(() => getActorPortraitUrl(actorProfile.data?.actor, 'card'));
-        const externalAvatarAvailable = computed(() => !!usableExternalAvatar({
-          id: actorProfile.id, external_avatar_url: actorExternal.data?.profile?.avatar_url
-        }));
-        let releaseActorDialog = () => {};
-        watch(() => actorExternalDialog.show, (open) => {
-          releaseActorDialog();
-          releaseActorDialog = () => {};
-          if (!open) return;
-          const panel = actorExternalDialogRef.value;
-          const previousFocus = document.activeElement;
-          const root = document.getElementById('app');
-          const wasInert = root?.inert;
-          const overflow = document.body.style.overflow;
-          document.body.style.overflow = 'hidden';
-          if (root) root.inert = true;
-          panel?.focus({ preventScroll: true });
-          releaseActorDialog = () => {
-            document.body.style.overflow = overflow;
-            if (root) root.inert = wasInert;
-            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-          };
-        }, { flush: 'post' });
-        const closeActorExternalDialog = (force = false) => {
-          if (force !== true && actorReferenceEditor.saving) return;
-          resetActorNameSearch();
-          actorExternalDialog.show = false;
-        };
-        const actorExternalDialogKeydown = (event) => {
-          if (event.target.getAttribute?.('role') === 'tab' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-            event.preventDefault();
-            const tabs = ['profile', 'scan', 'link'];
-            const index = tabs.indexOf(actorExternalDialog.tab);
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
-            actorExternalDialog.tab = tabs[next];
-            document.getElementById('external-' + tabs[next] + '-tab')?.focus();
-          } else if (event.key === 'Escape') {
-            event.preventDefault(); event.stopPropagation();
-            closeActorExternalDialog();
-          } else if (event.key === 'Tab') {
-            const panel = actorExternalDialogRef.value;
-            const controls = [...panel.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), summary, [tabindex="0"]')]
-              .filter(node => node.tabIndex >= 0 && node.getClientRects().length);
-            const first = controls[0], last = controls[controls.length - 1];
-            if (!first) { event.preventDefault(); panel.focus(); return; }
-            if (event.shiftKey && (document.activeElement === first || document.activeElement === panel || !panel.contains(document.activeElement))) {
-              event.preventDefault(); last.focus();
-            } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
-              event.preventDefault(); first.focus();
-            }
-          }
-        };
-        // Disabling a focused save/page button temporarily moves browser focus to body.
-        // Restore a useful target rather than leaving keyboard users outside the dialog.
-        watch(() => actorExternal.busy || actorExternal.loading || actorReferenceEditor.saving || actorNameSearch.loading, (busy) => {
-          if (!busy && actorExternalDialog.show && document.activeElement === document.body) {
-            document.getElementById('external-' + actorExternalDialog.tab + '-tab')?.focus({ preventScroll: true });
-          }
-        }, { flush: 'post' });
-        const openActorExternalDialog = (tab = 'profile') => {
-          const actor = actorProfile.data?.actor;
-          if (!actor) return;
-          closeActorIdentity(true);
-          actorReferenceEditor.url = actor.xchina_url || '';
-          actorReferenceEditor.aliases = (actor.xchina_aliases || []).join('、');
-          actorReferenceEditor.error = '';
-          resetActorNameSearch();
-          actorNameSearch.query = actor.name || '';
-          actorExternalDialog.tab = tab;
-          actorExternalDialog.show = true;
-          fetchActorExternal();
-        };
-        const externalScanLabel = computed(() => {
-          const scan = actorExternal.data?.scan;
-          if (!scan) return '尚未核查';
-          if (scan.status === 'complete') return '列表遍历完成';
-          if (scan.status === 'incomplete') return '核查未完成';
-          if (scan.status === 'unverified') return '完整性未确认 · 已读取 ' + scan.pages_scanned + ' 页';
-          return (scan.status === 'queued' ? '已排队' : '正在核查') + ' · ' + scan.pages_scanned + ' / ' + (scan.total_pages || '…') + ' 页';
-        });
-        const fetchActorExternal = async (page = actorExternal.page) => {
-          const id = actorProfile.id;
-          if (!id) return;
-          const requestId = ++actorExternalRequest;
-          actorExternal.loading = true;
-          actorExternal.page = page;
-          try {
-            const res = await fetch('/api/actors/' + id + '/external-data?' + new URLSearchParams({ page: String(page), filter_by: actorExternal.filter }));
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '外部资料读取失败');
-            if (requestId !== actorExternalRequest || id !== actorProfile.id) return;
-            if (data.profile?.avatar_url && data.profile.updated_at !== actorExternal.data?.profile?.updated_at) {
-              delete failedActorImages[data.profile.avatar_url];
-            }
-            actorExternal.data = data;
-            if (Number.isSafeInteger(data.page)) actorExternal.page = data.page;
-            applyActorPortrait(id, data.profile);
-            actorExternal.error = '';
-          } catch (error) {
-            if (requestId === actorExternalRequest && id === actorProfile.id) actorExternal.error = error.message || '外部资料读取失败';
-          } finally {
-            if (requestId === actorExternalRequest) actorExternal.loading = false;
-          }
-        };
-        const queueActorExternal = async (action) => {
-          const id = actorProfile.id;
-          if (!id || actorExternal.busy) return;
-          actorExternal.busy = action;
-          actorExternal.error = '';
-          try {
-            const res = await fetch('/api/actors/' + id + '/external/' + action, { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '提交失败');
-            // A scan spans page-sized jobs. Its own progress panel, not page-one completion, is authoritative.
-            if (action === 'profile') noteQueuedJob(data, 'xchina_profile', { actor_id: id, name: actorProfile.data?.actor?.name });
-            showToast(data.duplicate ? '任务已在队列中，不会重复提交' : (action === 'scan' ? '查漏已排队，将逐页核查完整列表' : '外部资料刷新已排队'), 'info');
-            if (id === actorProfile.id) await fetchActorExternal(1);
-          } catch (error) {
-            if (id === actorProfile.id) actorExternal.error = error.message || '提交失败';
-          } finally {
-            if (id === actorProfile.id) actorExternal.busy = '';
-          }
-        };
-        const selectExternalAvatar = async (selected) => {
-          const id = actorProfile.id;
-          if (!id || actorExternal.busy || typeof selected !== 'boolean') return;
-          if (selected && !externalAvatarAvailable.value) return;
-          if (selected === !!actorProfile.data?.actor?.avatar_selected && !actorExternal.data?.profile?.avatar_auto_select) return;
-          actorExternal.busy = 'avatar';
-          actorExternal.notice = '';
-          ++actorExternalRequest; // Invalidate an in-flight poll holding the previous selection.
-          try {
-            const res = await fetch('/api/actors/' + id + '/external-avatar', {
-              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ selected })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '头像设置失败');
-            if (id === actorProfile.id) {
-              ++actorExternalRequest;
-              applyActorPortrait(id, data);
-              actorExternal.notice = data.avatar_selected ? '已保存：外部头像' : '已保存：作品封面';
-              await fetchActorExternal();
-            }
-            showToast(data.avatar_selected ? '已使用外部头像，名录与追踪页同步更新' : '已恢复作品封面；外部头像仍保留');
-          } catch (error) {
-            if (id === actorProfile.id) actorExternal.error = error.message || '头像设置失败';
-          } finally {
-            if (id === actorProfile.id) actorExternal.busy = '';
-          }
-        };
-        const reviewActorExternal = async (work, video, action) => {
-          const id = actorProfile.id;
-          const scanId = actorExternal.data?.scan?.id;
-          if (!id || !scanId || !video?.review_token || actorExternal.busy || actorExternal.loading
-              || !['confirm', 'reject', 'undo'].includes(action)) return;
-          const operation = ++actorExternalAction;
-          actorExternal.busy = 'match:' + work.url + ':' + video.id;
-          actorExternal.error = '';
-          actorExternal.reviewNotice = '';
-          actorExternal.reviewJump = '';
-          ++actorExternalRequest; // A poll predating this decision must not restore stale candidates.
-          try {
-            const res = await fetch('/api/actors/' + id + '/external-match', {
-              method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ scan_id: scanId, work_url: work.url, video_id: video.id, action, review_token: video.review_token })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '核对结果保存失败');
-            if (id !== actorProfile.id || operation !== actorExternalAction) return;
-            ++actorExternalRequest;
-            actorExternal.reviewNotice = action === 'confirm'
-              ? (data.screenshot_job ? '已确认同片；截图已排队自动缓存，完成后可在影视片库查看。入库状态未改变。'
-                : '已确认同片；仅保存对应关系，入库状态未改变。')
-              : action === 'reject' ? '已排除此候选，记录仍保留，可在待核对作品下撤销。' : '已撤销人工决定，按当前片库重新核对。';
-            if (action === 'confirm' && data.screenshot_job) {
-              noteQueuedJob(data.screenshot_job, 'xchina_screenshot', { actor_id: id, work_url: work.url });
-            }
-            actorExternal.reviewJump = action === 'confirm' ? 'confirmed' : 'review';
-            await fetchActorExternal();
-            // A confirmed relationship enriches the video payload with external screenshots.
-            // Refresh an already-open library immediately instead of waiting for tab navigation.
-            if (currentTab.value === 'videos') await fetchVideos(videoFilter.page);
-          } catch (error) {
-            if (id === actorProfile.id && operation === actorExternalAction) actorExternal.error = error.message || '核对结果保存失败';
-          } finally {
-            if (id === actorProfile.id && operation === actorExternalAction) actorExternal.busy = '';
-          }
-        };
-        const filterExternalWorks = (filter) => { actorExternal.filter = filter; fetchActorExternal(1); };
-
-        const actorNameSearchSuggestions = computed(() => [...new Set([
-          actorProfile.data?.actor?.name || '',
-          ...actorReferenceEditor.aliases.split(/[、,，\n]/)
-        ].map(name => name.trim()).filter(name => name.length >= 2 && name.length <= 30))].slice(0, 5));
-        const resetActorNameSearch = () => {
-          ++actorNameSearchRequest;
-          actorNameSearchController?.abort();
-          actorNameSearchController = null;
-          Object.assign(actorNameSearch, { loading: false, candidates: [], error: '', searched: false, hasMore: false, cached: false, selectedName: '' });
-        };
-        const useActorSearchName = (name) => {
-          resetActorNameSearch();
-          actorNameSearch.query = name;
-        };
-        const searchActorReference = async () => {
-          const id = actorProfile.id;
-          if (!id || !actorExternalDialog.show || actorNameSearch.loading || actorReferenceEditor.saving) return;
-          resetActorNameSearch();
-          const query = actorNameSearch.query.trim();
-          if (query.length < 2 || query.length > 30) {
-            actorNameSearch.error = '请填写 2–30 个字符的姓名或别名';
-            return;
-          }
-          const requestId = actorNameSearchRequest;
-          const controller = new AbortController();
-          actorNameSearchController = controller;
-          actorNameSearch.loading = true;
-          let timedOut = false;
-          const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 70000);
-          try {
-            const res = await fetch('/api/actors/' + id + '/external-search', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ query }), signal: controller.signal
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '搜索失败，请稍后重试');
-            if (requestId !== actorNameSearchRequest || id !== actorProfile.id || !actorExternalDialog.show) return;
-            actorNameSearch.candidates = (Array.isArray(data.candidates) ? data.candidates : [])
-              .filter(item => item && typeof item.name === 'string' && /^https:\/\/xchina\.co\/model\/id-[a-zA-Z0-9]+\.html$/.test(item.url))
-              .map(item => ({ name: item.name, url: item.url, match: item.match,
-                avatar_url: typeof item.avatar_url === 'string' && /^\/api\/xchina\/search-avatar\/[a-f0-9]{64}\.jpg$/.test(item.avatar_url) ? item.avatar_url : '',
-                avatarFailed: false }));
-            actorNameSearch.hasMore = !!data.has_more;
-            actorNameSearch.cached = !!data.cached;
-            actorNameSearch.searched = true;
-          } catch (error) {
-            if (requestId === actorNameSearchRequest && id === actorProfile.id && actorExternalDialog.show) {
-              actorNameSearch.error = timedOut ? '搜索超时，可稍后重试或直接填写资料链接' : (error.name === 'AbortError' ? '搜索已取消' : error.message || '搜索失败，请稍后重试');
-            }
-          } finally {
-            clearTimeout(timer);
-            if (requestId === actorNameSearchRequest && id === actorProfile.id) {
-              actorNameSearch.loading = false;
-              actorNameSearchController = null;
-            }
-          }
-        };
-        const actorSearchAvatarError = (candidate) => {
-          if (actorNameSearch.candidates.includes(candidate)) candidate.avatarFailed = true;
-        };
-        const chooseActorSearchCandidate = (candidate) => {
-          if (actorReferenceEditor.saving || !actorNameSearch.candidates.includes(candidate)) return;
-          // Selection edits the draft only. Saving is a separate, explicit write.
-          actorReferenceEditor.url = candidate.url;
-          actorReferenceEditor.error = '';
-          actorNameSearch.selectedName = candidate.name;
-        };
-
-        const saveActorReference = async () => {
-          if (!actorProfile.id || actorReferenceEditor.saving || actorExternal.busy) return;
-          actorReferenceEditor.error = '';
-          actorReferenceEditor.saving = true;
-          const actorId = actorProfile.id;
-          const actorName = actorProfile.data?.actor?.name || '';
-          const linkedUrl = actorReferenceEditor.url.trim();
-          try {
-            const res = await fetch('/api/actors/' + actorId + '/external-reference', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                xchina_url: linkedUrl,
-                aliases: actorReferenceEditor.aliases.split(/[、,，\n]/).map(value => value.trim()).filter(Boolean),
-                refresh_profile: !!linkedUrl
-              })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || '保存失败');
-            if (data.profile_refresh?.job_id) noteQueuedJob(data.profile_refresh, 'xchina_profile', { actor_id: actorId, name: actorName });
-            if (actorProfile.id === actorId && actorProfile.data) {
-              if ((actorProfile.data.actor.xchina_url || '') !== data.xchina_url) {
-                applyActorPortrait(actorId, null);
-                actorExternal.data = null;
-                expandedActorBiography.value = '';
-                actorExternal.notice = '';
-                actorExternal.reviewNotice = '';
-                actorExternal.reviewJump = '';
-              }
-              actorProfile.data.actor.xchina_url = data.xchina_url;
-              actorProfile.data.actor.xchina_aliases = data.xchina_aliases;
-              if (data.profile_refresh?.job_id) {
-                actorExternal.data = { ...actorExternal.data, linked: true,
-                  profile: { ...actorExternal.data?.profile, source_url: data.xchina_url, job_status: 'queued', avatar_auto_select: true, error: null } };
-              }
-              resetActorNameSearch();
-              actorExternalDialog.tab = 'profile';
-              ++actorExternalRequest;
-              await fetchActorExternal(1);
-            }
-            showToast(!data.xchina_url ? '已取消关联，图片已恢复作品封面'
-              : data.profile_refresh?.job_id ? (data.profile_refresh.duplicate
-                ? '关联已保存；资料刷新已在队列中，完成后更新简介并优先使用可用外部头像'
-                : '关联已保存；资料刷新已排队，完成后更新简介并优先使用可用外部头像')
-                : '关联已保存；请点击刷新资料', data.profile_refresh?.job_id ? 'info' : 'success');
-          } catch (error) {
-            if (actorProfile.id === actorId) actorReferenceEditor.error = error.message || '保存失败';
-          } finally {
-            actorReferenceEditor.saving = false;
-          }
-        };
 
         const openActorProfile = (actor, updateUrl = true) => {
           const id = Number(actor?.id);
           if (!Number.isSafeInteger(id) || id < 1) return;
           closeActorIdentity(true);
-          ++actorExternalRequest;
-          ++actorExternalAction;
-          Object.assign(actorExternal, { data: null, loading: false, error: '', busy: '', notice: '', reviewNotice: '', reviewJump: '', page: 1, filter: 'review' });
-          expandedActorBiography.value = '';
           actorProfile.id = id;
           actorProfile.data = null;
           actorProfile.scope = 'pending';
           actorProfile.stage = 'all';
-          closeActorExternalDialog(true);
           currentTab.value = 'actors';
           if (updateUrl) {
             const url = new URL(window.location.href);
@@ -3313,17 +2958,13 @@
             window.history.pushState({}, '', url);
           }
           fetchActorProfile(1);
-          fetchActorExternal(1);
           window.scrollTo({ top: 0, behavior: 'auto' });
         };
 
         const closeActorProfile = () => {
           closeActorIdentity(true);
           ++actorProfileRequest;
-          ++actorExternalRequest;
           actorProfile.id = null;
-          expandedActorBiography.value = '';
-          closeActorExternalDialog(true);
           actorProfile.data = null;
           actorProfile.error = '';
           actorProfile.loading = false;
@@ -4513,17 +4154,6 @@
           }
         };
 
-        const xchinaHealth = ref(null);
-        const xchinaHealthError = ref('');
-        const fetchXchinaHealth = async () => {
-          try {
-            const res = await fetch('/api/xchina/status');
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            xchinaHealth.value = await res.json(); xchinaHealthError.value = '';
-          } catch (_) { xchinaHealthError.value = '来源状态读取失败，可点击刷新重试'; }
-        };
-        const xchinaSourceLabel = (state) => ({ healthy: '可用', degraded: '部分异常', open: '网络故障 · 冷却中', incompatible: '结构变化 · 已暂停', unavailable: '来源暂不可用', half_open: '正在探测恢复', unknown: '尚未验证' })[state] || '尚未验证';
-        const xchinaSourceTime = (seconds) => seconds ? new Date(seconds * 1000).toLocaleString('zh-CN', { hour12: false }) : '暂无';
         const fetchSettings = async () => {
           if (settingsLoading.value) return false;
           settingsLoading.value = true;
@@ -4532,7 +4162,6 @@
             if (!res.ok) throw new Error('HTTP ' + res.status);
             settings.value = await res.json();
             settingsLoaded.value = true;
-            fetchXchinaHealth();
             fetchMcpInfo();
             return true;
           } catch(e) {
@@ -4756,21 +4385,6 @@
         };
 
 
-        const triggerCacheXchinaScreenshots = async () => {
-          actionLoading.value = true;
-          try {
-            const res = await fetch('/api/xchina/cache-screenshots', { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '提交失败');
-            showToast(data.message + ' (#' + data.job_id + ')', 'info');
-            noteQueuedJob(data, 'cache_xchina_screenshots');
-          } catch (e) {
-            showToast('提交失败: ' + e, 'error');
-          } finally {
-            actionLoading.value = false;
-          }
-        };
-
         const backgroundJobs = ref([]);
         const jobSummary = ref({});
         const trackedStorageKey = 'cnmuse_recent_job_ids';
@@ -4803,7 +4417,6 @@
           // Keep this bounded during a long-lived dashboard session.
           if (refreshedTerminalJobs.size > 200) refreshedTerminalJobs.clear();
           invalidateMetadata();
-          if (newlyTerminal.some(job => job.job_type?.startsWith('xchina_') || job.job_type === 'cache_xchina_screenshots')) fetchXchinaHealth();
           if (typeof document !== 'undefined' && document.hidden) return;
           fetchNotifications(true);
           fetchStats();
@@ -4826,11 +4439,7 @@
               ensureRead('taskActors', fetchTaskActors);
             }
           }
-          if (currentTab.value === 'actors' && actorProfile.id && newlyTerminal.some(job => !job.job_type?.startsWith('xchina_'))) fetchActorProfile(actorProfile.page);
-          if (currentTab.value === 'actors' && actorProfile.id && newlyTerminal.some(job =>
-              job.job_type === 'xchina_profile' && Number(job.payload?.actor_id) === actorProfile.id)) {
-            fetchActorExternal();
-          }
+          if (currentTab.value === 'actors' && actorProfile.id) fetchActorProfile(actorProfile.page);
         };
         let previousJobStates = null;
         const fetchTrackedJobs = async () => {
@@ -5153,7 +4762,6 @@
             ensureRead('recent', () => fetchSubscribedActors({ recentOnly: true }));
           } else if (tab === 'actors' && actorProfile.id) {
             if (!actorProfile.loading) fetchActorProfile(actorProfile.page);
-            if (!actorExternal.loading && !actorExternal.busy) fetchActorExternal(actorExternal.page);
           } else if (tab === 'videos') {
             fetchVideos(videoFilter.page);
             ensureRead('libraryActors', fetchLibraryActors);
@@ -5165,7 +4773,6 @@
           } else if (tab === 'logs') {
             fetchLogs();
           } else if (tab === 'settings') {
-            fetchXchinaHealth();
             ensureRead('account', fetchAccount, Infinity);
           }
           // Do not overwrite an unsaved settings form when returning to the tab.
@@ -5176,8 +4783,7 @@
         let activityPending = false;
         const pageIsHidden = () => typeof document !== 'undefined' && document.hidden;
         const hasActiveJobs = () => Number(jobSummary.value.queued || 0) + Number(jobSummary.value.running || 0) > 0
-          || trackedJobs.value.some(job => !['success', 'failed'].includes(job.status))
-          || externalProfileBusy.value || externalScanBusy.value;
+          || trackedJobs.value.some(job => !['success', 'failed'].includes(job.status));
         const pollActivity = async () => {
           if (pageDisposed || activityPending) return;
           clearTimeout(activityTimer);
@@ -5185,9 +4791,6 @@
           activityPending = true;
           try {
             await Promise.all([fetchJobs(), fetchTrackedJobs(), fetchNotifications()]);
-            if (!pageDisposed && !pageIsHidden() && currentTab.value === 'actors' && actorProfile.id && !actorExternal.loading
-                && !actorExternal.busy && !actorReferenceEditor.saving
-                && (externalProfileBusy.value || externalScanBusy.value)) await fetchActorExternal();
           } finally {
             activityPending = false;
             if (!pageDisposed && !pageIsHidden()) activityTimer = setTimeout(pollActivity, hasActiveJobs() ? 3000 : 30000);
@@ -5274,10 +4877,6 @@
               return;
             }
             if (screenshotViewer.show) return;
-            if (actorExternalDialog.show) {
-              if (!actorExternalDialogRef.value?.contains(e.target)) actorExternalDialogKeydown(e);
-              return;
-            }
             if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
             if (e.key === 't' || e.key === 'T') {
               toggleThemeNext();
@@ -5296,7 +4895,6 @@
         if (typeof onBeforeUnmount === 'function') {
           onBeforeUnmount(() => window.removeEventListener('popstate', syncActorProfileUrl));
           onBeforeUnmount(() => releaseScreenshotDialog());
-          onBeforeUnmount(() => releaseActorDialog());
           onBeforeUnmount(() => {
             pageDisposed = true;
             closeActorIdentity(true);
@@ -5348,18 +4946,9 @@
           readActorIdentity, resetActorIdentitySearch, searchActorIdentity, selectActorIdentityTarget,
           selectActorIdentityPrimary, previewActorIdentity, previewActorIdentityDetach, cancelActorIdentityPreview,
           confirmActorIdentity, actorIdentityKeydown,
-          actorExternal, actorPortraitUrl, actorUsesExternalAvatar, externalScanLabel,
-          actorBiography, actorBiographyText, actorBiographyLong, actorBiographyExpanded, toggleActorBiography,
-          externalProfileBusy, externalScanBusy, fetchActorExternal, queueActorExternal,
-          selectExternalAvatar, filterExternalWorks, reviewActorExternal,
+          actorPortraitUrl,
           screenshotViewer, screenshotDialogRef, currentScreenshot, openScreenshotViewer, viewVideoScreenshots, closeScreenshotViewer, stepScreenshot,
-          actorReferenceEditor,
-          actorNameSearch, actorNameSearchSuggestions, resetActorNameSearch, useActorSearchName,
-          searchActorReference, chooseActorSearchCandidate, actorSearchAvatarError,
-          actorExternalDialog, actorExternalDialogRef, openActorExternalDialog, closeActorExternalDialog,
-          actorExternalDialogKeydown, externalAvatarAvailable,
           getActorPortraitUrl, actorCoverUrl, actorImageError,
-          saveActorReference,
           openActorProfile,
           closeActorProfile,
           fetchActorProfile,
@@ -5392,7 +4981,6 @@
           taskStatusLabel,
           taskActorMenuOpen,
           taskActorMenuRef,
-          xchinaHealth, xchinaHealthError, fetchXchinaHealth, xchinaSourceLabel, xchinaSourceTime,
           settings, settingsLoaded, settingsLoading, fetchSettings,
           networkTest, testNetwork, clearNetworkProxy,
           accountInfo,
@@ -5623,7 +5211,6 @@
           triggerRefreshActors,
           triggerSyncSubscribed,
           triggerReconcileSubscribed,
-          triggerCacheXchinaScreenshots,
           fetchLogs,
           clearLogs,
           logQuery,

@@ -1050,7 +1050,7 @@ class ControlPlaneTests(unittest.TestCase):
         scheduler.remove_all_jobs.assert_not_called()
         self.assertEqual({c.args[0] for c in scheduler.remove_job.call_args_list}, {
             "job_update_actors", "job_sync_subscriptions", "job_reconcile_subscriptions",
-            "job_emby_reconcile", "job_mdc_auto_bridge", "job_xchina_screenshot_cache", "job_source_recheck",
+            "job_emby_reconcile", "job_mdc_auto_bridge", "job_source_recheck",
         })
         self.assertEqual(scheduler.add_job.call_count, 1)
         self.assertEqual(scheduler.add_job.call_args.kwargs["id"], "job_background_worker")

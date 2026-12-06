@@ -5,8 +5,6 @@ web workers cannot execute the same job concurrently. External operations may be
 """
 from __future__ import annotations
 
-from app.xchina_client import XChinaError
-
 from typing import Any
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -209,129 +207,15 @@ def execute_background_job(job_type: str, payload: dict[str, Any]) -> Any:
         from app.source_resources import refresh_sources
         result = refresh_sources(str(payload.get('code') or ''))
         return {**result['source_refresh'], 'known_resource_count': result['resource_count']}
-    if job_type == "xchina_source_notice":
-        from app.xchina_health import send_notice
-        return send_notice(payload)
-    if job_type == "xchina_source_probe":
-        from app.xchina_health import run_probe
-        return run_probe(payload)
-    if job_type in {"xchina_profile", "xchina_scan_page"}:
-        from app.xchina_service import refresh_profile, scan_page
-        return refresh_profile(payload) if job_type == "xchina_profile" else scan_page(payload)
-    if job_type == "xchina_screenshot":
-        from app.xchina_screenshots import screenshot_bytes
-
-        try:
-            actor_id = int(payload.get("actor_id"))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("截图任务缺少艺人标识") from exc
-        work_id = str(payload.get("work_id") or "").strip()
-        if not work_id:
-            raise ValueError("截图任务缺少作品标识")
-        source_url = str(payload.get("source_url") or "").strip()
-        try:
-            video_id = int(payload.get("video_id"))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("截图任务缺少影片标识") from exc
-        with get_db() as conn:
-            confirmed = conn.execute(
-                """SELECT 1 FROM actor_external_matches
-                   WHERE actor_id=? AND source_url=? AND work_url=?
-                     AND video_id=? AND decision='confirmed'
-                   LIMIT 1""",
-                (actor_id, source_url, payload.get("work_url"), video_id),
-            ).fetchone()
-        if not confirmed:
-            return {"success": True, "skipped": True}
-        try:
-            data = screenshot_bytes(actor_id, work_id)
-        except XChinaError as exc:
-            if exc.code != 'not_provided':
-                raise
-            return {"success": True, "cached": False, "skipped": True, "missing_previews": 1}
-        # A missing work means the relation was undone or the external scan
-        # rotated before the worker ran. That is safe and intentionally not a
-        # failed external operation.
-        return {"success": True, "cached": bool(data), "skipped": data is None}
-
-    if job_type == "cache_xchina_screenshots":
-        from app.cover_cache import cache_path, read_cached_cover
-        from app.xchina_screenshots import confirmed_video_screenshots
-
-        batch_size = max(1, min(int(payload.get("batch_size") or get_setting("xchina_screenshot_cache_batch_size", "12")), 100))
-        with get_db() as conn:
-            video_ids = [int(row["id"]) for row in conn.execute("SELECT id FROM videos ORDER BY id").fetchall()]
-            refs = confirmed_video_screenshots(conn, video_ids)
-            actor_urls = {
-                int(row["id"]): str(row["xchina_url"] or "")
-                for row in conn.execute("SELECT id, xchina_url FROM actors WHERE xchina_url IS NOT NULL AND xchina_url != ''").fetchall()
-            }
-            last_attempts = {str(row["dedupe_key"]): int(row["last_id"]) for row in conn.execute(
-                "SELECT dedupe_key,MAX(id) last_id FROM background_jobs WHERE job_type='xchina_screenshot' AND dedupe_key IS NOT NULL GROUP BY dedupe_key"
-            ).fetchall()}
-            active_count = conn.execute(
-                "SELECT COUNT(*) FROM background_jobs WHERE job_type='xchina_screenshot' AND status IN ('queued','running')"
-            ).fetchone()[0]
-            cutoff = (datetime.now() - timedelta(hours=max(1, int(get_setting("xchina_screenshot_cache_interval_hours", "6"))))).isoformat()
-            recent_failures = {
-                str(row["dedupe_key"]) for row in conn.execute(
-                    "SELECT dedupe_key FROM background_jobs WHERE job_type='xchina_screenshot' AND status='failed' AND updated_at >= ? AND dedupe_key IS NOT NULL",
-                    (cutoff,),
-                ).fetchall()
-            }
-
-        directory = Path(DB_PATH).parent / "xchina_screenshots"
-        queued = cached = skipped = policy_skipped = 0
-        queue_limit = max(0, batch_size - active_count)
-        # Old failures rotate behind never-attempted work. Already cached images
-        # do not consume the new-job budget, and existing queued work bounds load.
-        def attempt_order(pair):
-            _vid, item = pair
-            match = re.fullmatch(r"/api/actors/(\d+)/external-screenshot/([a-zA-Z0-9]{1,48})\.jpg", str(item.get("image_url") or ""))
-            if not match:
-                return 0
-            key = f"xchina_screenshot:{int(match.group(1))}:" + hashlib.sha256(item["source_url"].encode()).hexdigest()[:16]
-            return last_attempts.get(key, 0)
-        ordered_refs = sorted(((vid, item) for vid, items in refs.items() for item in items), key=attempt_order)
-        for video_id, item in ordered_refs:
-            match = re.fullmatch(r"/api/actors/(\d+)/external-screenshot/([a-zA-Z0-9]{1,48})\.jpg", str(item.get("image_url") or ""))
-            work_match = re.fullmatch(r"https://xchina\.co/video/id-([a-zA-Z0-9]{1,48})\.html", str(item.get("source_url") or ""))
-            if not match or not work_match:
-                skipped += 1
-                continue
-            actor_id, work_id = int(match.group(1)), work_match.group(1)
-            source_url = actor_urls.get(actor_id, "")
-            if not source_url:
-                skipped += 1
-                continue
-            path = cache_path(directory, item["source_url"])
-            if read_cached_cover(path):
-                cached += 1
-                continue
-            from app.xchina_health import work_eligible, source_ready
-            if not work_eligible(work_id) or not source_ready('screenshots'):
-                skipped += 1
-                policy_skipped += 1
-                continue
-            if queued >= queue_limit:
-                skipped += 1
-                continue
-            dedupe = f"xchina_screenshot:{actor_id}:" + hashlib.sha256(item["source_url"].encode()).hexdigest()[:16]
-            if dedupe in recent_failures:
-                skipped += 1
-                continue
-            job = enqueue_background_job(
-                "xchina_screenshot",
-                {"actor_id": actor_id, "work_id": work_id, "work_url": item["source_url"],
-                 "source_url": source_url, "video_id": video_id},
-                dedupe_key=dedupe, max_attempts=3,
-            )
-            if job["duplicate"]:
-                skipped += 1
-            else:
-                queued += 1
-        log_event("INFO", f"xChina 截图自动缓存：已缓存 {cached}，新排队 {queued}，跳过 {skipped}", "xchina")
-        return {"success": True, "cached": cached, "queued": queued, "skipped": skipped, "policy_skipped": policy_skipped, "downloaded": 0}
+    if job_type in {
+        "xchina_source_notice",
+        "xchina_source_probe",
+        "xchina_profile",
+        "xchina_scan_page",
+        "xchina_screenshot",
+        "cache_xchina_screenshots",
+    }:
+        return {"success": True, "skipped": True, "message": "xChina 外站功能已停用，历史任务已跳过"}
 
     if job_type == "verify_mdc_result":
         from app.mdc_verification import read_completed_mdc_nfo, read_local_nfo_text, verify_callback_evidence, verify_codes
@@ -1242,8 +1126,6 @@ def process_one_background_job() -> dict[str, Any] | None:
 def _process_claimed_background_job() -> dict[str, Any] | None:
     job = claim_background_job()
     if not job:
-        from app.xchina_health import queue_due_probe
-        queue_due_probe()
         return None
     job_id = int(job["id"])
     job_type = str(job["job_type"])
@@ -1277,18 +1159,6 @@ def _process_claimed_background_job() -> dict[str, Any] | None:
         finish_background_job(job_id, True, result=compact)
         log_event("INFO", f"后台任务 #{job_id} 完成: {job_type}", "jobs")
         return {"id": job_id, "success": True, "result": compact}
-    except XChinaError as exc:
-        # Only fixed, locally authored messages; no browser cookies/HTML/upstream exceptions.
-        reason = str(exc)
-        attempts = int(job.get("attempts") or 0)
-        max_attempts = int(job.get("max_attempts") or 1)
-        if getattr(exc, "retryable", False) and attempts < max_attempts and job_type not in {"xchina_screenshot", "xchina_source_probe"}:
-            next_at = defer_background_job(job_id, min(60, 15 * attempts), consume_attempt=True)
-            log_event("INFO", f"后台任务 #{job_id} 暂时失败，稍后自动重试（第 {attempts}/{max_attempts} 次）", "xchina")
-            return {"id": job_id, "success": False, "deferred": True, "available_at": next_at}
-        finish_background_job(job_id, False, error=reason)
-        log_event("WARNING", f"后台任务 #{job_id} 未完成: {reason}", "xchina")
-        return {"id": job_id, "success": False, "error": reason}
     except PublishSlotBusy as exc:
         next_at = defer_background_job(job_id, exc.delay_seconds)
         log_event("INFO", f"后台任务 #{job_id} 等待 MDC 串行发布锁，稍后自动检查", "jobs")

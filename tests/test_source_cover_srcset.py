@@ -1,9 +1,6 @@
-"""Observed lead-image srcset fixes, tested through real parser and compat engine."""
-from io import BytesIO
+"""Observed lead-image srcset fixes, tested through the real source parser."""
 import unittest
-from PIL import Image
 
-from app.mdc_compat import CompatibilityEngine, CompatError, taxonomy_connection
 from app.source_parser import SourceParseError, parse_detail
 
 BASE = 'https://madouqu.com'
@@ -128,28 +125,6 @@ class SourceCoverSrcsetTests(unittest.TestCase):
     def test_requested_identity_guard_still_runs_before_cover_normalization(self):
         with self.assertRaises(SourceParseError):
             parse(page().replace('rel="canonical" href="'+URL, 'rel="canonical" href="'+BASE+'/video/another/'))
-
-    def test_compat_fetches_only_proven_source_origin_and_keeps_image_validation(self):
-        output = BytesIO(); Image.new('RGB', (800, 450), 'navy').save(output, format='JPEG')
-        raw = output.getvalue()
-        class Fetcher:
-            def __init__(self): self.calls = []
-            def fetch(self, url, *, image=False, validate_redirect=None):
-                self.calls.append((url, image))
-                if image:
-                    if url != ORIGIN: raise CompatError('unapproved_image_host')
-                    return raw, ORIGIN, 'image/jpeg'
-                return page().encode(), URL, 'text/html'
-        taxonomy = taxonomy_connection({'actors':[{'id':1,'name':'Known Actor','tag_url':BASE+'/video/tag/known/','wordpress_tag_id':1044}],
-                                        'studios':[{'id':2,'name':'Known Studio','slug':'tx'}]})
-        self.addCleanup(taxonomy.close)
-        fetcher = Fetcher()
-        cfg={'schema_version':1,'source_base':BASE,'image_hosts':['madouqu.com'],
-             'work_mappings':[{'source_code':'fixture-001','mdc_number':'FX-001','detail_url':URL,'source_task_id':1,'source_path_sha256':'a'*64}]}
-        work = CompatibilityEngine(cfg, taxonomy=taxonomy, fetcher=fetcher).work('fixture-001')
-        self.assertEqual(fetcher.calls, [(URL, False), (ORIGIN, True)])
-        self.assertEqual(work.image.source_url, ORIGIN)
-        self.assertEqual((work.image.width, work.image.height), (800, 450))
 
 
 if __name__ == '__main__':
