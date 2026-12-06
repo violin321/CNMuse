@@ -43,6 +43,26 @@
     return '/api/image-proxy?url=' + encodeURIComponent(String(url)) + '&size=' + encodeURIComponent(size);
   }
 
+  function parentDirLabel(path, name) {
+    const p = String(path || '').trim();
+    const n = String(name || '').trim();
+    if (!p || p === n) return '';
+    const idx = p.lastIndexOf('/');
+    if (idx <= 0) return '';
+    return p.slice(0, idx);
+  }
+
+  function shortBlockTag(reason) {
+    const text = String(reason || '').trim();
+    if (!text) return '';
+    if (text.includes('Emby') || text.includes('入库')) return '已入库';
+    if (text.includes('已分配') || text.includes('归属')) return '已分配';
+    if (text.includes('冲突')) return '有冲突';
+    if (text.includes('排队') || text.includes('处理中') || text.includes('发布')) return '处理中';
+    if (text.includes('合集')) return '合集';
+    return '不可选';
+  }
+
   function sortCandidatesBySize(list) {
     if (!Array.isArray(list)) return [];
     return list
@@ -162,8 +182,13 @@
       const largestCrPath = computed(() => largestMainKey(sortedCrCandidates.value, c => c.path));
       const sortedSharedCandidates = computed(() => sortCandidatesBySize(sharedSection.value?.candidates || []));
       const largestSharedKey = computed(() => largestMainKey(sortedSharedCandidates.value, candidateKey));
+      const relatedWorks = computed(() => Array.isArray(sharedSection.value?.related_works) ? sharedSection.value.related_works : []);
+      const relatedWorkActor = code => (relatedWorks.value.find(w => w.code === code)?.actor_name || '');
       const coverSrc = computed(() => coverProxyUrl(workspace.value?.video?.cover_url, 'card'));
       const coverFullSrc = computed(() => coverProxyUrl(workspace.value?.video?.cover_url, 'original'));
+      const lightboxUrl = ref('');
+      const failedWorkCovers = reactive({});
+      const markWorkCoverFailed = url => { if (url) failedWorkCovers[url] = true; };
       const queueList = computed(() => Array.isArray(props.queue) ? props.queue.filter(Boolean) : []);
       const queueIndex = computed(() => queueList.value.indexOf(props.code));
       const prevCode = computed(() => (queueIndex.value > 0 ? queueList.value[queueIndex.value - 1] : ''));
@@ -188,6 +213,7 @@
         previewKey.value = '';
         coverFailed.value = false;
         coverExpanded.value = false;
+        lightboxUrl.value = '';
         crSelectedPaths.value = [];
         sharedSelectedKeys.value = [];
         ignoreSelectedKeys.value = [];
@@ -617,8 +643,9 @@
       const onKeydown = e => {
         if (!props.show || e.key !== 'Escape' || saving.value) return;
         e.preventDefault();
-        if (coverExpanded.value) {
+        if (coverExpanded.value || lightboxUrl.value) {
           coverExpanded.value = false;
+          lightboxUrl.value = '';
           return;
         }
         close();
@@ -635,7 +662,7 @@
       return {
         loading, refreshing, saving, error, notice, workspace, activeTab, tabs,
         crSection, sharedSection, supSection, sortedCrCandidates, largestCrPath, sortedSharedCandidates, largestSharedKey,
-        coverSrc, coverFullSrc, coverFailed, coverExpanded,
+        relatedWorks, relatedWorkActor, coverSrc, coverFullSrc, coverFailed, coverExpanded, lightboxUrl, failedWorkCovers, markWorkCoverFailed, coverProxyUrl, parentDirLabel, shortBlockTag,
         queueList, queueIndex, prevCode, nextCode, goCode,
         previewUrl, previewKey, togglePreview,
         crRole, crSelectedPaths, toggleCrPath, moveItem, crCanSubmit, submitCr,
@@ -682,9 +709,9 @@
         <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving" aria-label="关闭文件归属审核" @click="close"><i class="ph ph-x" aria-hidden="true"></i></button>
       </div>
     </header>
-    <div v-if="coverExpanded && coverFullSrc" class="attribution-cover-lightbox" role="dialog" aria-label="影片封面大图" @click="coverExpanded = false">
-      <img :src="coverFullSrc" alt="" @click.stop>
-      <button type="button" class="cn-control intake-button attribution-cover-close" @click="coverExpanded = false">关闭大图</button>
+    <div v-if="(coverExpanded && coverFullSrc) || lightboxUrl" class="attribution-cover-lightbox" role="dialog" aria-label="影片封面大图" @click="coverExpanded = false; lightboxUrl = ''">
+      <img :src="lightboxUrl || coverFullSrc" alt="" @click.stop>
+      <button type="button" class="cn-control intake-button attribution-cover-close" @click="coverExpanded = false; lightboxUrl = ''">关闭大图</button>
     </div>
 
     <nav v-if="tabs.length > 1" class="attribution-tabs" role="tablist" aria-label="归属审核分区">
@@ -830,30 +857,58 @@
 
         <!-- Mode B: Group assignment across related works -->
         <template v-if="sharedMode === 'group' && sortedSharedCandidates.length">
+          <div v-if="relatedWorks.length" class="gr-works-block">
+            <div class="gr-section-label"><span>同磁链关联作品</span><b>{{ relatedWorks.length }} 部</b></div>
+            <div class="gr-works-grid">
+              <div v-for="work in relatedWorks" :key="work.code" class="gr-work-card" :class="{ 'is-emby': work.in_emby }">
+                <button v-if="work.cover_url && !failedWorkCovers[work.cover_url]" type="button" class="gr-work-cover" @click="lightboxUrl = coverProxyUrl(work.cover_url, 'original')" :aria-label="'放大查看 ' + work.code + ' 封面'" title="点击放大封面">
+                  <img :src="coverProxyUrl(work.cover_url, 'avatar')" alt="" loading="lazy" @error="markWorkCoverFailed(work.cover_url)">
+                </button>
+                <span v-else class="gr-work-cover-empty" aria-hidden="true"><i class="ph ph-film-strip"></i></span>
+                <div class="gr-work-info">
+                  <div class="gr-work-top">
+                    <b class="gr-work-code">{{ work.code }}</b>
+                    <span v-if="work.in_emby" class="gr-work-tag emby">已入库</span>
+                    <span v-else class="gr-work-tag pending">待分配</span>
+                  </div>
+                  <span v-if="work.actor_name" class="gr-work-actor">{{ work.actor_name }}</span>
+                  <span class="gr-work-title" :title="work.title">{{ work.title }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
           <div class="attribution-file-list">
-            <article v-for="row in sortedSharedCandidates" :key="candidateKey(row)" class="attribution-file-row attribution-file-col" :class="{ 'attribution-file-largest': candidateKey(row) === largestSharedKey }">
-              <div class="attribution-file-top">
-                <div class="min-w-0">
-                  <strong class="attribution-file-name">
-                    <span>{{ row.name }}</span>
+            <article v-for="row in sortedSharedCandidates" :key="candidateKey(row)" class="gr-card" :class="{ 'is-assigned': !!groupChoices[candidateKey(row)], 'attribution-file-largest': candidateKey(row) === largestSharedKey }">
+              <div class="gr-card-head">
+                <div class="gr-card-title-wrap">
+                  <strong class="gr-card-title">{{ row.name }}</strong>
+                  <div class="gr-card-meta">
                     <span v-if="row.size" class="attribution-size-pill">{{ formatSize(row.size) }}</span>
                     <span v-if="candidateKey(row) === largestSharedKey" class="attribution-main-badge">最大文件</span>
-                  </strong>
-                  <small>来源 {{ row.source_code }} · {{ row.candidate_path }}</small>
-                  <small v-if="row.assigned_code">当前归属：{{ row.assigned_code }}</small>
+                    <span class="gr-meta-text">来源 {{ row.source_code }}</span>
+                    <span v-if="parentDirLabel(row.candidate_path, row.name)" class="gr-meta-path" :title="row.candidate_path">{{ parentDirLabel(row.candidate_path, row.name) }}</span>
+                    <span v-if="row.assigned_code" class="gr-assigned-badge">当前归属 → {{ row.assigned_code }}</span>
+                  </div>
                 </div>
-                <button type="button" class="cn-control intake-button" @click="togglePreview(candidateKey(row), row.preview_url)">
-                  {{ previewKey === candidateKey(row) ? '收起预览' : '预览' }}
+                <button type="button" class="cn-control intake-button gr-preview-btn" @click="togglePreview(candidateKey(row), row.preview_url)">
+                  <i :class="previewKey === candidateKey(row) ? 'ph ph-eye-slash' : 'ph ph-play-circle'" aria-hidden="true"></i>
+                  <span>{{ previewKey === candidateKey(row) ? '收起预览' : '预览' }}</span>
                 </button>
               </div>
               <fieldset class="group-review-choice" :disabled="saving">
-                <label><input type="radio" :name="'grp-' + candidateKey(row)" :checked="!groupChoices[candidateKey(row)]" @change="delete groupChoices[candidateKey(row)]">暂缓，保留文件</label>
-                <label v-for="opt in row.target_options" :key="opt.code">
+                <legend class="sr-only">{{ row.name }} 归属</legend>
+                <label class="gr-chip" :class="{ 'is-selected': !groupChoices[candidateKey(row)] }">
+                  <input type="radio" :name="'grp-' + candidateKey(row)" :checked="!groupChoices[candidateKey(row)]" @change="delete groupChoices[candidateKey(row)]">
+                  <span>暂缓保留</span>
+                </label>
+                <label v-for="opt in row.target_options" :key="opt.code" class="gr-chip" :class="{ 'is-selected': groupChoices[candidateKey(row)] === opt.code, 'is-disabled': !!opt.reason }" :title="opt.reason || (opt.code + (relatedWorkActor(opt.code) ? ' · ' + relatedWorkActor(opt.code) : ''))">
                   <input type="radio" :name="'grp-' + candidateKey(row)" v-model="groupChoices[candidateKey(row)]" :value="opt.code" :disabled="!!opt.reason">
-                  <span>{{ opt.code }}<template v-if="opt.reason"> · {{ opt.reason }}</template></span>
+                  <span class="gr-chip-code">{{ opt.code }}</span>
+                  <span v-if="relatedWorkActor(opt.code)" class="gr-chip-actor">{{ relatedWorkActor(opt.code) }}</span>
+                  <span v-if="opt.reason" class="gr-chip-reason">{{ shortBlockTag(opt.reason) }}</span>
                 </label>
               </fieldset>
-              <div v-if="previewKey === candidateKey(row)" class="attribution-preview">
+              <div v-if="previewKey === candidateKey(row)" class="gr-video-wrap">
                 <video :src="previewUrl" controls playsinline preload="metadata"></video>
               </div>
             </article>

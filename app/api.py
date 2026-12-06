@@ -2083,7 +2083,7 @@ def _shared_resource_records(conn, code):
         return {"success": True, "shared": False, "code": code, "related_videos": [], "candidates": [],
                 "same_title_in_library": []}
     rows = conn.execute(
-        """SELECT code, title, actor_name, media_type, download_status, mdc_status, magnet, in_emby
+        """SELECT code, title, actor_name, cover_url, publish_time, media_type, download_status, mdc_status, magnet, in_emby
            FROM videos WHERE magnet IS NOT NULL AND magnet != '' ORDER BY code"""
     ).fetchall()
     related = [dict(row) for row in rows if CD2Client.magnet_identity(row["magnet"] or "") == identity]
@@ -2195,7 +2195,7 @@ def _group_review(conn, code):
     register_intake_functions(conn)
     works = {v['code']:v for v in records['related_videos'] if not v.get('resource_id')}
     # Include targets referencing a retained or secondary identity of this row.
-    for video in conn.execute(f'''WITH links AS ({GROUP_LINKS_SQL}) SELECT code,title,actor_name,in_emby FROM videos
+    for video in conn.execute(f'''WITH links AS ({GROUP_LINKS_SQL}) SELECT code,title,actor_name,cover_url,publish_time,in_emby FROM videos
             WHERE code IN (SELECT other.code FROM links own JOIN links other ON other.identity=own.identity
                           WHERE own.code=? AND own.identity!='') ORDER BY code''', (code,)):
         works.setdefault(video['code'],dict(video))
