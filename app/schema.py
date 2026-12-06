@@ -230,6 +230,27 @@ def init_notification_schema(conn) -> None:
         conn.execute("ALTER TABLE app_notifications ADD COLUMN deleted_at TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_unread ON app_notifications(read_at,id DESC)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_visible ON app_notifications(deleted_at,read_at,id DESC)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS notification_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        notification_id INTEGER NOT NULL REFERENCES app_notifications(id) ON DELETE CASCADE,
+        channel TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        cover_url TEXT NOT NULL DEFAULT '',
+        extra_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempt INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        next_retry_at TEXT NOT NULL,
+        last_error TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sent_at TEXT,
+        UNIQUE(notification_id, channel)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_notification_deliveries_due ON notification_deliveries(status,next_retry_at,id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_notification_deliveries_nid ON notification_deliveries(notification_id)")
     if not existing:
         _seed_pending_notifications(conn)
 

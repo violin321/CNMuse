@@ -13,6 +13,7 @@ const MODULE_FILES = [
   'source-resources.js',
   'supplement-publication.js',
   'shared-resources.js',
+  'source-search.js',
 ];
 
 function loadModulesCode() {

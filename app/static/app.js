@@ -5,6 +5,7 @@
       subDateOptions,
       cd2AuthList,
       webhookChannelList,
+      parseDeepLinkQuery,
       taskStatusOptions,
       taskStatusLabel,
       formatSubDateRange,
@@ -38,6 +39,7 @@
           notifications,
           notificationLevels,
           notificationLevelLabel,
+          formatDeliveryBadge,
           fetchNotifications,
           closeNotifications,
           openNotifications,
@@ -45,6 +47,7 @@
           filterNotifications,
           markNotificationsRead,
           deleteNotifications,
+          retryNotificationDelivery,
           openNotificationTarget,
           disposeNotifications,
         } = _cnmuseModules.createNotificationsModule({
@@ -587,6 +590,14 @@
           selectCd2AuthType,
           webhookMenuOpen,
           webhookMenuRef,
+          notificationChannels,
+          notificationEventGroups,
+          expandedNotificationChannels,
+          testingNotificationChannel,
+          enabledNotificationChannelsSummary,
+          toggleNotificationChannel,
+          toggleChannelEventGroup,
+          toggleChannelExpand,
           currentWebhookMeta,
           selectWebhookType,
           webhookUrl,
@@ -1240,6 +1251,15 @@
           noteQueuedJob: (...args) => noteQueuedJob(...args),
           bumpWorkbenchRevision: () => { workbenchRevision.value++; },
           showToast: (...args) => showToast(...args),
+        });
+        const {
+          sourceActorSearch, sourceVideoSearch, searchSourceActors, closeSourceActorSearch,
+          importSourceActor, searchSourceVideos, closeSourceVideoSearch, importSourceVideo, locateSourceVideoInLibrary, disposeSourceSearch,
+        } = _cnmuseModules.createSourceSearchModule({
+          actorFilter, videoFilter, showToast: (...args) => showToast(...args),
+          onActorsMutated: () => { fetchActors(1); fetchStats(); },
+          onVideosMutated: () => { fetchVideos(1); fetchStats(); },
+          locateVideoCode: (code) => { videoFilter.q = code; fetchVideos(1); },
         });
         const collectionReviewSelectionReady = computed(() => {
           if (collectionReview.mode === 'collection') return true;
@@ -2597,6 +2617,41 @@
           pollActivity();
           scheduleLogPoll();
         };
+        const applyInitialDeepLink = () => {
+          if (typeof window === 'undefined' || !window.location?.search) return false;
+          const target = parseDeepLinkQuery(window.location.search);
+          if (!target) return false;
+          if (window.history?.replaceState) {
+            const cleanUrl = window.location.pathname + (window.location.hash || '');
+            window.history.replaceState({}, '', cleanUrl);
+          }
+          if (target.tab === 'workbench') {
+            openWorkbench(target.q ? { code: target.q } : {});
+            return true;
+          }
+          if (target.tab === 'library') {
+            currentTab.value = 'library';
+            if (target.q) {
+              videoFilter.q = target.q;
+              videoFilter.page = 1;
+            }
+            loadTab('library');
+            return true;
+          }
+          if (target.tab === 'actors') {
+            currentTab.value = 'actors';
+            if (target.q) {
+              actorFilter.q = target.q;
+              actorFilter.page = 1;
+            }
+            loadTab('actors');
+            return true;
+          }
+          currentTab.value = target.tab;
+          loadTab(target.tab);
+          return true;
+        };
+
         onMounted(() => {
           pageMounted = true;
           applyTheme(theme.value);
@@ -2604,7 +2659,9 @@
           fetchVersion();
           fetchStats();
           syncActorProfileUrl();
-          loadTab(currentTab.value);
+          if (!applyInitialDeepLink()) {
+            loadTab(currentTab.value);
+          }
           pollActivity();
           scheduleLogPoll();
           window.addEventListener('popstate', syncActorProfileUrl);
@@ -2692,6 +2749,7 @@
             actorAbortController?.abort(); videoAbortController?.abort();
             disposeTasks();
             disposeLogs();
+            disposeSourceSearch();
             window.removeEventListener('resize', repositionVideoFilterMenu);
             window.removeEventListener('keydown', onScreenshotKeydown);
             metricAnimationFrames.forEach(frame => cancelFrame(frame));
@@ -2706,9 +2764,9 @@
           themeMenuRef,
           versionMenuOpen,
           versionMenuRef,
-          notifications, notificationLevels, notificationLevelLabel,
+          notifications, notificationLevels, notificationLevelLabel, formatDeliveryBadge,
           fetchNotifications, openNotifications, closeNotifications, notificationKeydown,
-          filterNotifications, markNotificationsRead, deleteNotifications, openNotificationTarget,
+          filterNotifications, markNotificationsRead, deleteNotifications, retryNotificationDelivery, openNotificationTarget,
           versionInfo,
           themeList,
           currentThemeMeta,
@@ -2804,6 +2862,14 @@
           webhookMenuOpen,
           webhookMenuRef,
           webhookChannelList,
+          notificationChannels,
+          notificationEventGroups,
+          expandedNotificationChannels,
+          testingNotificationChannel,
+          enabledNotificationChannelsSummary,
+          toggleNotificationChannel,
+          toggleChannelEventGroup,
+          toggleChannelExpand,
           currentWebhookMeta,
           selectWebhookType,
           mdcSuggestedWatchDir,
@@ -3007,7 +3073,9 @@
           refreshCover,
           refreshingCoverUrl,
           copyText,
-          showToast
+          showToast,
+          sourceActorSearch, sourceVideoSearch, searchSourceActors, closeSourceActorSearch,
+          importSourceActor, searchSourceVideos, closeSourceVideoSearch, importSourceVideo, locateSourceVideoInLibrary
         };
       }
     });

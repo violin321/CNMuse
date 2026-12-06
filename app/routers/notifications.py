@@ -69,3 +69,17 @@ def delete_notifications(payload: NotificationDeleteModel):
     if payload.scope == "single":
         return delete_messages(scope="single", notification_id=payload.id)
     return delete_messages(scope=payload.scope, through_id=payload.through_id)
+
+
+@router.post("/api/notifications/deliveries/{delivery_id}/retry")
+def retry_notification_delivery(delivery_id: int):
+    from app.notification_delivery import retry_delivery
+
+    if delivery_id <= 0 or delivery_id > 9223372036854775807:
+        raise HTTPException(422, "投递记录编号无效")
+    try:
+        return retry_delivery(delivery_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc

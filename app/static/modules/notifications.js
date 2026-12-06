@@ -4,6 +4,7 @@
 
   function createNotificationsModule(ctx) {
     const { reactive } = Vue;
+    const { formatDeliveryBadge } = root.CNMuseModules.helpers;
     const notifications = reactive({
       show: false, loading: false, saving: false, loaded: false, error: '', notice: '',
       items: [], total: 0, total_count: 0, read_count: 0, unread_count: 0, latest_id: 0,
@@ -174,6 +175,29 @@
       }
     };
 
+    const retryNotificationDelivery = async (delivery) => {
+      if (ctx.isDisposed() || notifications.saving || !Number.isSafeInteger(delivery?.id)) return false;
+      notifications.saving = true;
+      notifications.error = '';
+      notifications.notice = '';
+      try {
+        const response = await fetch(`/api/notifications/deliveries/${delivery.id}/retry`, {
+          method: 'POST',
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.detail || data.error || '重发失败');
+        if (ctx.isDisposed()) return false;
+        await fetchNotifications(true, true);
+        notifications.notice = '已加入重发队列，正在重新投递';
+        return true;
+      } catch (error) {
+        if (!ctx.isDisposed()) notifications.error = error.message || '通知重发失败，请稍后重试';
+        return false;
+      } finally {
+        notifications.saving = false;
+      }
+    };
+
     const disposeNotifications = () => {
       closeNotifications(false);
       ++notificationRequest;
@@ -184,6 +208,7 @@
       notifications,
       notificationLevels,
       notificationLevelLabel,
+      formatDeliveryBadge,
       fetchNotifications,
       closeNotifications,
       openNotifications,
@@ -191,6 +216,7 @@
       filterNotifications,
       markNotificationsRead,
       deleteNotifications,
+      retryNotificationDelivery,
       openNotificationTarget,
       disposeNotifications,
     };

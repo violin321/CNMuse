@@ -60,6 +60,86 @@ def _known_redirect_review(conn, existing, detail_url, *, base_url, aliases):
         return False
 
 
+def persist_verified_video(
+    video_info: Dict[str, Any],
+    *,
+    existing=None,
+    ensure_unsubscribed_actors: bool = False,
+) -> Optional[int]:
+    """Persist a verified scraped detail record into videos, actors, links, and detail cache."""
+    now = datetime.now().isoformat()
+    with get_db() as conn:
+        if ensure_unsubscribed_actors:
+            base_url = get_setting("base_url", "https://madouqu.com").rstrip("/")
+            aliases = get_setting("source_url_aliases", "madouqu.com,www.madouqu.com")
+            for tag in video_info.get("raw_actor_tags") or []:
+                if not isinstance(tag, dict):
+                    continue
+                t_name = str(tag.get("name") or "").strip()
+                t_url = str(tag.get("url") or "").strip()
+                if not t_name or not t_url:
+                    continue
+                canon_url = canonical_source_url(t_url, base_url, aliases)
+                if not canon_url:
+                    continue
+                wp_id = tag.get("wordpress_tag_id")
+                conn.execute(
+                    """INSERT INTO actors (name, tag_url, wordpress_tag_id, is_subscribed, discovered_at)
+                       VALUES (?, ?, ?, 0, ?)
+                       ON CONFLICT(name) DO NOTHING""",
+                    (t_name, canon_url, int(wp_id) if isinstance(wp_id, int) and wp_id > 0 else None, now),
+                )
+        conn.execute(
+            """
+            INSERT INTO videos (
+                code, title, detail_url, actor_name, cover_url, publish_time, category,
+                magnet, source, byte_muse_data, media_type, collection_count,
+                download_status, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+            ON CONFLICT(code) DO UPDATE SET
+                title = CASE WHEN videos.source='manual' THEN videos.title ELSE excluded.title END,
+                actor_name = CASE WHEN videos.source='manual' OR excluded.actor_name='' THEN videos.actor_name ELSE excluded.actor_name END,
+                cover_url = CASE WHEN videos.source='manual' OR excluded.cover_url='' THEN videos.cover_url ELSE excluded.cover_url END,
+                publish_time = CASE WHEN videos.source='manual' OR excluded.publish_time='' THEN videos.publish_time ELSE excluded.publish_time END,
+                category = CASE WHEN videos.source='manual' OR excluded.category='' THEN videos.category ELSE excluded.category END,
+                magnet = CASE WHEN videos.source = 'manual' THEN videos.magnet WHEN excluded.magnet != '' THEN excluded.magnet ELSE videos.magnet END,
+                source = CASE WHEN videos.source = 'manual' THEN videos.source WHEN excluded.magnet != '' THEN excluded.source ELSE videos.source END,
+                byte_muse_data = CASE WHEN videos.source='manual' THEN videos.byte_muse_data ELSE COALESCE(excluded.byte_muse_data, videos.byte_muse_data) END,
+                media_type = CASE WHEN videos.source='manual' OR videos.resource_staging_folder IS NOT NULL THEN videos.media_type ELSE excluded.media_type END,
+                collection_count = CASE WHEN videos.source='manual' OR videos.resource_staging_folder IS NOT NULL THEN videos.collection_count ELSE excluded.collection_count END,
+                updated_at = excluded.updated_at
+            """,
+            (
+                video_info["code"], video_info["title"], video_info["detail_url"],
+                video_info["actor_name"], video_info["cover_url"], video_info["publish_time"],
+                video_info["category"], video_info["magnet"], video_info["source"],
+                video_info.get("byte_muse_data"), video_info.get("media_type", "movie"),
+                video_info.get("collection_count"), now, now,
+            ),
+        )
+        video_row = conn.execute("SELECT id FROM videos WHERE code = ?", (video_info["code"],)).fetchone()
+        video_id = video_row["id"] if video_row else None
+        save_detail_cache(conn, video_id, video_info)
+        if not (existing and existing["source"] == "manual"):
+            sync_source_links(conn, video_id, video_info.get("source_links") or [video_info.get("magnet") or ""])
+            actor_names_for_video = video_info.get("actor_names") or ([video_info["actor_name"]] if video_info.get("actor_name") else [])
+            sync_video_actor_links(
+                conn,
+                video_id,
+                actor_names_for_video,
+                primary_actor=video_info.get("actor_name") or "",
+            )
+            sync_video_studio_links(
+                conn,
+                video_id,
+                video_info.get("studio_names") or [video_info.get("category", "")],
+                primary_studio=video_info.get("category", ""),
+            )
+        conn.commit()
+    video_info["id"] = video_id
+    return video_id
+
+
 class MadouScraper:
     def __init__(self):
         self.session = requests.Session()
@@ -699,7 +779,7 @@ class MadouScraper:
             result["warnings"].append("archive_actor_not_confirmed")
         return result
 
-    def fetch_actor_videos(self, actor_name: str, max_pages: Optional[int] = None, auto_push: Optional[bool] = None, *, backfill_history: bool = False, reconcile_history: bool = False) -> Dict[str, Any]:
+    def fetch_actor_videos(self, actor_name: str, max_pages: Optional[int] = None, auto_push: Optional[bool] = None, *, backfill_history: bool = False, reconcile_history: bool = False, suppress_item_notify: bool = False, push_budget_remaining: Optional[int] = None) -> Dict[str, Any]:
         """
         抓取指定演员的所有/最新视频作品，解析磁力并入库
         如果已订阅且开启 auto_push，自动推送到 CloudDrive2
@@ -786,6 +866,21 @@ class MadouScraper:
         metadata_updated = 0
         unchanged_count = 0
         pushed_count = 0
+        guardrail_skipped = {"keyword_blacklist": 0, "max_actors": 0, "max_push_per_run": 0}
+        try:
+            max_actors_cap = max(0, int(get_setting("subscription_max_actors_per_video", "0") or 0))
+        except (TypeError, ValueError):
+            max_actors_cap = 0
+        try:
+            configured_push_cap = max(0, int(get_setting("subscription_max_push_per_run", "0") or 0))
+        except (TypeError, ValueError):
+            configured_push_cap = 0
+        effective_push_cap = (
+            max(0, int(push_budget_remaining))
+            if push_budget_remaining is not None
+            else configured_push_cap
+        )
+        enforce_push_cap = push_budget_remaining is not None or configured_push_cap > 0
         failed_pages: list[int] = []
         failed_details: list[str] = []
         skipped_reviews = 0
@@ -876,53 +971,7 @@ class MadouScraper:
                         log_event("WARNING", f"作品详情获取失败，保留为待重试: {v_code}", "scraper")
                         continue
 
-                    now = datetime.now().isoformat()
-                    with get_db() as conn:
-                        conn.execute("""
-                        INSERT INTO videos (
-                            code, title, detail_url, actor_name, cover_url, publish_time, category, 
-                            magnet, source, byte_muse_data, media_type, collection_count,
-                            download_status, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
-                        ON CONFLICT(code) DO UPDATE SET
-                            title = CASE WHEN videos.source='manual' THEN videos.title ELSE excluded.title END,
-                            actor_name = CASE WHEN videos.source='manual' OR excluded.actor_name='' THEN videos.actor_name ELSE excluded.actor_name END,
-                            cover_url = CASE WHEN videos.source='manual' OR excluded.cover_url='' THEN videos.cover_url ELSE excluded.cover_url END,
-                            publish_time = CASE WHEN videos.source='manual' OR excluded.publish_time='' THEN videos.publish_time ELSE excluded.publish_time END,
-                            category = CASE WHEN videos.source='manual' OR excluded.category='' THEN videos.category ELSE excluded.category END,
-                            magnet = CASE WHEN videos.source = 'manual' THEN videos.magnet WHEN excluded.magnet != '' THEN excluded.magnet ELSE videos.magnet END,
-                            source = CASE WHEN videos.source = 'manual' THEN videos.source WHEN excluded.magnet != '' THEN excluded.source ELSE videos.source END,
-                            byte_muse_data = CASE WHEN videos.source='manual' THEN videos.byte_muse_data ELSE COALESCE(excluded.byte_muse_data, videos.byte_muse_data) END,
-                            media_type = CASE WHEN videos.source='manual' OR videos.resource_staging_folder IS NOT NULL THEN videos.media_type ELSE excluded.media_type END,
-                            collection_count = CASE WHEN videos.source='manual' OR videos.resource_staging_folder IS NOT NULL THEN videos.collection_count ELSE excluded.collection_count END,
-                            updated_at = excluded.updated_at
-                        """, (
-                            video_info["code"], video_info["title"], video_info["detail_url"],
-                            video_info["actor_name"], video_info["cover_url"], video_info["publish_time"],
-                            video_info["category"], video_info["magnet"], video_info["source"],
-                            video_info["byte_muse_data"], video_info.get("media_type", "movie"),
-                            video_info.get("collection_count"), now, now
-                        ))
-                        video_row = conn.execute("SELECT id FROM videos WHERE code = ?", (video_info["code"],)).fetchone()
-                        video_id = video_row["id"] if video_row else None
-                        save_detail_cache(conn, video_id, video_info)
-                        if not (existing and existing["source"] == "manual"):
-                            sync_source_links(conn, video_id, video_info.get('source_links') or [video_info.get('magnet') or ''])
-                            actor_names_for_video = video_info.get("actor_names") or ([video_info["actor_name"]] if video_info.get("actor_name") else [])
-                            sync_video_actor_links(
-                                conn,
-                                video_id,
-                                actor_names_for_video,
-                                primary_actor=video_info.get("actor_name") or "",
-                            )
-                            sync_video_studio_links(
-                                conn,
-                                video_id,
-                                video_info.get("studio_names") or [video_info.get("category", "")],
-                                primary_studio=video_info.get("category", ""),
-                            )
-                        conn.commit()
-                        video_info["id"] = video_id
+                    persist_verified_video(video_info, existing=existing)
                     new_video_count += 1
                     discovered_new += int(existing is None)
                     metadata_updated += int(existing is not None)
@@ -962,6 +1011,28 @@ class MadouScraper:
                     continue
                 if auto_push and date_eligible and attribution_eligible and (not is_collection or multi_source) and video_info.get("magnet"):
                     if automatic_push:
+                        from app.subscription_guardrails import evaluate_auto_transfer_guardrails
+                        # When an explicit cross-actor budget of 0 was passed in, block immediately.
+                        if enforce_push_cap and effective_push_cap == 0:
+                            guardrail_res = {"allowed": False, "reason": "max_push_per_run", "detail": "已达本轮自动转存上限"}
+                        else:
+                            guardrail_res = evaluate_auto_transfer_guardrails(
+                                title=video_info.get("title") or "",
+                                verified_actor_ids=verified_ids,
+                                keyword_blacklist=get_setting("keyword_blacklist", ""),
+                                max_actors_per_video=max_actors_cap,
+                                pushed_so_far=pushed_count,
+                                max_push_per_run=effective_push_cap if enforce_push_cap else 0,
+                            )
+                        if not guardrail_res["allowed"]:
+                            reason_key = guardrail_res["reason"] or "keyword_blacklist"
+                            guardrail_skipped[reason_key] = guardrail_skipped.get(reason_key, 0) + 1
+                            log_event(
+                                "INFO",
+                                f"防爆仓护栏跳过自动转存 [{video_info['code']}]（作品仍已收录片库）：{guardrail_res['detail']}",
+                                "subscription",
+                            )
+                            continue
                         # Re-read the policy immediately before an external
                         # transfer. This closes the unsubscribe/settings race
                         # for jobs that were already queued or running.
@@ -1052,7 +1123,8 @@ class MadouScraper:
                                 conn.commit()
                             if push_res.get("success"):
                                 pushed_count += 1
-                                Notifier.send_download_accepted(video_info, push_res)
+                                if not suppress_item_notify:
+                                    Notifier.send_download_accepted(video_info, push_res)
 
             pages_scanned += 1
             if full_scan:
@@ -1132,6 +1204,7 @@ class MadouScraper:
             "failed_detail_count": len(failed_details),
             "skipped": skipped_reviews,
             "review_required": skipped_reviews > 0,
+            "guardrail_skipped": guardrail_skipped,
             "videos": found_videos
         }
 
@@ -1146,23 +1219,45 @@ class MadouScraper:
 
         log_event("INFO", f"开始同步已订阅的 {len(sub_actors)} 位演员作品", "scraper")
         results = []
+        total_discovered = 0
         total_pushed = 0
+        total_unchanged = 0
         failed_actors = 0
         failed_pages = 0
         failed_details = 0
         skipped_reviews = 0
+        total_guardrail_skipped = {"keyword_blacklist": 0, "max_actors": 0, "max_push_per_run": 0}
+        try:
+            shared_push_cap = max(0, int(get_setting("subscription_max_push_per_run", "0") or 0))
+        except (TypeError, ValueError):
+            shared_push_cap = 0
+        remaining_budget: Optional[int] = shared_push_cap if shared_push_cap > 0 else None
+        actor_names = [row["name"] for row in sub_actors]
         for row in sub_actors:
             act_name = row["name"]
             # Automatic scheduler path: let fetch_actor_videos resolve the
             # current subscription and global auto-push policy at execution time.
-            res = self.fetch_actor_videos(act_name, max_pages=max_pages, auto_push=None)
+            res = self.fetch_actor_videos(
+                act_name,
+                max_pages=max_pages,
+                auto_push=None,
+                suppress_item_notify=True,
+                push_budget_remaining=remaining_budget,
+            )
             results.append(res)
-            total_pushed += res.get("pushed_count", 0)
+            actor_pushed = int(res.get("pushed_count") or 0)
+            total_discovered += int(res.get("discovered_new") or 0)
+            total_pushed += actor_pushed
+            if remaining_budget is not None:
+                remaining_budget = max(0, remaining_budget - actor_pushed)
+            total_unchanged += int(res.get("unchanged_count") or 0)
             if res.get("partial") is True or res.get("success") is False:
                 failed_actors += 1
             failed_pages += int(res.get("failed_page_count") or 0)
             failed_details += int(res.get("failed_detail_count") or 0)
             skipped_reviews += int(res.get("skipped") or 0)
+            for gk, gv in (res.get("guardrail_skipped") or {}).items():
+                total_guardrail_skipped[gk] = total_guardrail_skipped.get(gk, 0) + int(gv or 0)
 
         # 只有显式启用 Emby 集成且打开自动同步时，订阅同步才触发全量对账。
         # 连接配置只代表“可连接”，不再隐式打开后台任务。
@@ -1179,6 +1274,19 @@ class MadouScraper:
         partial = failed_actors > 0
         if partial:
             log_event("WARNING", f"关注同步部分完成：{failed_actors}/{len(sub_actors)} 位艺人存在失败页面或失败详情，等待重试", "scraper")
+        Notifier.send_sync_summary(
+            "订阅艺人定时同步",
+            {
+                "actors": actor_names,
+                "new_found": total_discovered,
+                "submitted": total_pushed,
+                "skipped": total_unchanged,
+                "review_required": skipped_reviews,
+                "failed": failed_actors,
+                "guardrail_skipped": total_guardrail_skipped,
+            },
+            defer=True,
+        )
         return {
             "success": not partial,
             "complete": not partial,

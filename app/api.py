@@ -51,6 +51,7 @@ from app.routers.notifications import (
     read_notifications,
     router as notifications_router,
 )
+from app.routers.search import router as search_router
 from app.routers.supplements import (
     SourceChangeDecisionModel,
     SourceResourceIncludedModel,
@@ -142,10 +143,13 @@ async def lifespan(_app: FastAPI):
             if recovered:
                 log_event("WARNING", f"发现 {recovered} 个中断任务；未确认的外部操作不会自动重复执行", "jobs")
             start_scheduler()
+            from app.telegram_bot import sync_telegram_bot_poller, stop_telegram_bot_poller
+            sync_telegram_bot_poller()
             log_event("INFO", "应用服务已启动", "api")
             try:
                 yield
             finally:
+                stop_telegram_bot_poller()
                 stop_scheduler()
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
@@ -160,6 +164,7 @@ app = FastAPI(
 
 app.include_router(workbench_router)
 app.include_router(notifications_router)
+app.include_router(search_router)
 app.include_router(supplements_router)
 app.include_router(tasks_router)
 app.include_router(system_router)
@@ -3082,6 +3087,8 @@ def update_settings_api(payload: SettingsUpdateModel):
             ",".join(filter(None, [current.get("base_url", ""), normalized.get("source_url_aliases", "")])),
         )
     start_scheduler()
+    from app.telegram_bot import sync_telegram_bot_poller
+    sync_telegram_bot_poller()
     return {"success": True, "settings": get_public_settings(), "source_urls_normalized": normalized_count}
 
 
@@ -3332,8 +3339,15 @@ async def mdcng_webhook_callback(request: Request):
 
     log_event("INFO", f"收到 MDC-NG 刮削结果: [{code}] {new_status}", "mdcng")
     if not is_success:
-        from app.notifications import record_event
-        record_event(f'MDC-NG 处理失败：[{code}]', '已收到失败回调，请核查刮削任务与资源状态。', event_type='mdc_failed', code=code)
+        from app.notification_delivery import dispatch_notification
+        dispatch_notification(
+            f'MDC-NG 处理失败：[{code}]',
+            '已收到失败回调，请核查刮削任务与资源状态。',
+            event_type='mdc_failed',
+            code=code,
+            extra={'code': code, 'title': v['title'] or code, 'actor': v['actor_name'] or ''},
+            defer=True,
+        )
     if is_success and new_status == "verification_pending":
         nfo_path = None
         if get_setting("mdcng_nfo_root", "").strip():

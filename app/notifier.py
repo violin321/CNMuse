@@ -96,6 +96,8 @@ class Notifier:
             "mdc_success": "telegram_template_mdc_success",
             "clean_organize": "telegram_template_clean",
             "mdc_fallback": "telegram_template_fallback",
+            "emby_imported": "telegram_template_emby_imported",
+            "sync_summary": "telegram_template_sync_summary",
         }.get(event_type)
         configured_template = (
             get_setting(template_key, "") or DEFAULT_TELEGRAM_TEMPLATES.get(template_key, "")
@@ -256,20 +258,87 @@ class Notifier:
         except Exception:
             return None
 
+    @staticmethod
+    def build_telegram_reply_markup(
+        event_type: str,
+        extra: Optional[Dict[str, Any]] = None,
+        public_url: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Build Telegram inline_keyboard deep-link buttons when cnmuse_public_url is configured."""
+        base = str(public_url or "").strip().rstrip("/")
+        if not base.startswith(("https://", "http://")):
+            return None
+        extra = extra or {}
+        code = str(extra.get("code") or "").strip()
+        detail_url = str(extra.get("detail_url") or "").strip()
+        buttons = []
+        review_events = {
+            "collection_review", "mdc_metadata_conflict", "mdc_failed",
+            "mdc_fallback", "resource_update", "source_error",
+        }
+        library_events = {
+            "emby_imported", "download_push", "clean_organize",
+            "mdc_success", "collection_archive",
+        }
+        if code:
+            encoded = urllib.parse.quote(code, safe="")
+            if event_type in review_events:
+                buttons.append({"text": "🔧 打开工作台处理", "url": f"{base}/?tab=workbench&q={encoded}"})
+            elif event_type in library_events:
+                buttons.append({"text": "🎬 在片库查看", "url": f"{base}/?tab=library&q={encoded}"})
+            else:
+                buttons.append({"text": "📋 打开工作台", "url": f"{base}/?tab=workbench&q={encoded}"})
+        else:
+            buttons.append({"text": "📋 打开工作台", "url": f"{base}/?tab=workbench"})
+        if detail_url.startswith(("https://", "http://")):
+            buttons.append({"text": "🔗 打开原站", "url": detail_url})
+        return {"inline_keyboard": [buttons]} if buttons else None
+
+    @staticmethod
+    def _resolve_webhook_channel_url(channel: str) -> str:
+        """Resolve per-channel webhook URL without leaking generic URL across enabled channels."""
+        legacy_type = get_setting("webhook_type", "").strip().lower()
+        if channel == "wecom":
+            url = get_setting("wecom_webhook_url", "").strip()
+            if not url and legacy_type == "wecom":
+                url = get_setting("webhook_url", "").strip()
+            return url
+        if channel == "feishu":
+            url = get_setting("feishu_webhook_url", "").strip()
+            if not url and legacy_type == "feishu":
+                url = get_setting("webhook_url", "").strip()
+            return url
+        if channel == "dingtalk":
+            url = get_setting("dingtalk_access_token", "").strip()
+            if not url and legacy_type == "dingtalk":
+                url = get_setting("webhook_url", "").strip()
+            return url
+        if channel == "generic":
+            return get_setting("webhook_url", "").strip()
+        return ""
+
     @classmethod
-    def send_notification(cls, title: str, content: str, cover_url: Optional[str] = None, event_type: str = "info", extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        """Return the provider's actual acknowledgement; never claim success on exception."""
-        from app.notifications import record_event
-        record_event(title, content, event_type=event_type, code=(extra or {}).get('code', ''))
-        if get_setting("webhook_enabled", "false").lower() != "true":
-            return {"success": False, "error": "通知未启用"}
-        channel = get_setting("webhook_type", "bark").lower()
+    def deliver_to_channel(
+        cls,
+        channel: str,
+        title: str,
+        content: str,
+        *,
+        cover_url: Optional[str] = None,
+        event_type: str = "info",
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Deliver one notification payload to a single provider channel."""
+        channel = str(channel or "").strip().lower()
         try:
             if channel == "telegram":
                 token = get_setting("telegram_bot_token", "").strip()
                 chat_id = get_setting("telegram_chat_id", "").strip()
                 if not token or not chat_id:
                     raise ValueError("未配置 Telegram Bot Token 或 Chat ID")
+                spoiler = get_setting("telegram_spoiler", "false").strip().lower() == "true"
+                public_url = get_setting("cnmuse_public_url", "").strip()
+                reply_markup = cls.build_telegram_reply_markup(event_type, extra, public_url)
                 msg = cls.format_telegram_message(title, content, event_type, extra)
                 # Keep rich HTML for normal messages. Very long messages fall back to
                 # safely escaped, bounded plain content rather than invalid nested HTML.
@@ -277,12 +346,21 @@ class Notifier:
                     msg = f"<b>{cls._html_escape(title[:180])}</b>\n{cls._html_escape(content[:3000])}…"
                 url = f"https://api.telegram.org/bot{token}"
                 photo_sent = False
+                will_send_followup = len(msg) > 900
                 if cover_url and cover_url.startswith(("https://", "http://")):
-                    caption = msg if len(msg) <= 900 else f"<b>{cls._html_escape(title[:180])}</b>"
+                    caption = msg if not will_send_followup else f"<b>{cls._html_escape(title[:180])}</b>"
+                    photo_payload: Dict[str, Any] = {
+                        "chat_id": chat_id,
+                        "photo": cover_url,
+                        "caption": caption,
+                        "parse_mode": "HTML",
+                    }
+                    if spoiler:
+                        photo_payload["has_spoiler"] = True
+                    if reply_markup and not will_send_followup:
+                        photo_payload["reply_markup"] = reply_markup
                     try:
-                        cls._post_checked(f"{url}/sendPhoto", json_data={
-                            "chat_id": chat_id, "photo": cover_url, "caption": caption, "parse_mode": "HTML"
-                        }, channel=channel)
+                        cls._post_checked(f"{url}/sendPhoto", json_data=photo_payload, channel=channel)
                         photo_sent = True
                     except (requests.RequestException, ValueError) as exc:
                         reason = str(exc) if isinstance(exc, ValueError) else "网络或 HTTP 请求失败"
@@ -293,10 +371,19 @@ class Notifier:
                                 f"Telegram 无法拉取远程封面（{reason}），改用 CNMuse 缓存上传",
                                 "notifier",
                             )
+                            form_data: Dict[str, Any] = {
+                                "chat_id": chat_id,
+                                "caption": caption,
+                                "parse_mode": "HTML",
+                            }
+                            if spoiler:
+                                form_data["has_spoiler"] = "true"
+                            if reply_markup and not will_send_followup:
+                                form_data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
                             try:
                                 cls._post_checked(
                                     f"{url}/sendPhoto",
-                                    form_data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
+                                    form_data=form_data,
                                     files_data={"photo": ("cover.jpg", cached_cover, "image/jpeg")},
                                     channel=channel,
                                 )
@@ -314,20 +401,30 @@ class Notifier:
                                 f"Telegram 无法拉取远程封面（{reason}），且本地无缓存，尝试文字消息",
                                 "notifier",
                             )
-                if not photo_sent or len(msg) > 900:
-                    cls._post_checked(f"{url}/sendMessage", json_data={
-                        "chat_id": chat_id, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True
-                    }, channel=channel)
+                if not photo_sent or will_send_followup:
+                    text_payload: Dict[str, Any] = {
+                        "chat_id": chat_id,
+                        "text": msg,
+                        "parse_mode": "HTML",
+                        "disable_web_page_preview": True,
+                    }
+                    if reply_markup:
+                        text_payload["reply_markup"] = reply_markup
+                    cls._post_checked(f"{url}/sendMessage", json_data=text_payload, channel=channel)
             elif channel == "bark":
                 key = get_setting("bark_key", "").strip()
                 if not key:
                     raise ValueError("未配置 Bark Key")
-                payload = {"title": title, "body": content, "group": "CNMuse", "badge": 1}
+                payload: Dict[str, Any] = {"title": title, "body": content, "group": "CNMuse", "badge": 1}
                 if cover_url:
                     payload.update(icon=cover_url, image=cover_url)
-                cls._post_checked(f"{get_setting('bark_server_url', 'https://api.day.app').rstrip('/')}/{key}", json_data=payload, channel=channel)
+                cls._post_checked(
+                    f"{get_setting('bark_server_url', 'https://api.day.app').rstrip('/')}/{key}",
+                    json_data=payload,
+                    channel=channel,
+                )
             elif channel == "wecom":
-                url = get_setting("webhook_url", "").strip()
+                url = cls._resolve_webhook_channel_url("wecom")
                 if not url:
                     raise ValueError("未配置企业微信 Webhook")
                 text = f"### {title}\n{content}"
@@ -335,7 +432,7 @@ class Notifier:
                     text += f"\n\n![封面]({cover_url})"
                 cls._post_checked(url, json_data={"msgtype": "markdown", "markdown": {"content": text}}, channel=channel)
             elif channel == "feishu":
-                url = get_setting("feishu_webhook_url", "").strip() or get_setting("webhook_url", "").strip()
+                url = cls._resolve_webhook_channel_url("feishu")
                 if not url:
                     raise ValueError("未配置飞书 Webhook")
                 cls._post_checked(url, json_data={"msg_type": "interactive", "card": {
@@ -343,11 +440,11 @@ class Notifier:
                     "elements": [{"tag": "div", "text": {"tag": "lark_md", "content": content}}],
                 }}, channel=channel)
             elif channel == "dingtalk":
-                url = get_setting("dingtalk_access_token", "").strip() or get_setting("webhook_url", "").strip()
+                url = cls._resolve_webhook_channel_url("dingtalk")
                 if not url:
                     raise ValueError("未配置钉钉 Webhook")
                 cls._post_checked(url, json_data={"msgtype": "markdown", "markdown": {
-                    "title": title, "text": f"### {title}\n\n{content}"
+                    "title": title, "text": f"### {title}\n\n{content}",
                 }}, channel=channel)
             elif channel == "serverchan":
                 key = get_setting("serverchan_sendkey", "").strip()
@@ -355,21 +452,36 @@ class Notifier:
                     raise ValueError("未配置 Server酱 SendKey")
                 cls._post_checked(f"https://sctapi.ftqq.com/{key}.send", form_data={"title": title, "desp": content}, channel=channel)
             elif channel == "generic":
-                url = get_setting("webhook_url", "").strip()
+                url = cls._resolve_webhook_channel_url("generic")
                 if not url:
                     raise ValueError("未配置 Webhook URL")
-                cls._post_checked(url, json_data={"title": title, "content": content, "cover_url": cover_url,
-                    "event_type": event_type, "timestamp": datetime.now().isoformat(), "extra": extra or {}}, channel=channel)
+                cls._post_checked(url, json_data={
+                    "title": title, "content": content, "cover_url": cover_url,
+                    "event_type": event_type, "timestamp": datetime.now().isoformat(), "extra": extra or {},
+                }, channel=channel)
             else:
                 raise ValueError("未知通知通道")
             log_event("INFO", f"[{channel}] 通知已由服务端接收: {title}", "notifier")
-            return {"success": True, "message": f"{channel} 服务端已接收通知"}
+            return {"success": True, "channel": channel, "message": f"{channel} 服务端已接收通知"}
         except (requests.RequestException, ValueError) as exc:
             # Requests exceptions may contain token-bearing URLs: never log the raw exception.
             reason = str(exc) if isinstance(exc, ValueError) else "网络或 HTTP 请求失败"
             log_event("WARNING", f"[{channel}] 通知发送失败: {reason}", "notifier")
-            record_event('外部通知发送失败', f'通知渠道：{channel}\n原因：{reason}\n原消息已保留在站内通知中。', event_type='delivery_failed')
-            return {"success": False, "error": reason}
+            return {"success": False, "channel": channel, "error": reason}
+
+    @classmethod
+    def send_notification(cls, title: str, content: str, cover_url: Optional[str] = None, event_type: str = "info", extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Persist in-app notification and deliver via configured outbox channels."""
+        from app.notification_delivery import dispatch_notification
+
+        return dispatch_notification(
+            title,
+            content,
+            cover_url=cover_url,
+            event_type=event_type,
+            extra=extra,
+            defer=False,
+        )
 
     @classmethod
     def _send_nonblocking(cls, title: str, content: str, *, cover_url: Optional[str] = None,
@@ -491,9 +603,131 @@ class Notifier:
         )
 
     @classmethod
-    def send_test_notification(cls) -> Dict[str, Any]:
-        channel = get_setting("webhook_type", "bark").lower()
+    def send_emby_imported(cls, video: Any, *, defer: bool = True) -> Dict[str, Any]:
+        """Notify after real Emby library reconciliation confirms an item."""
+        from app.notification_delivery import dispatch_notification
+
+        data = dict(video) if not isinstance(video, dict) else dict(video)
+        code = str(data.get("code") or "").strip()
+        title_text = str(data.get("title") or code or "未命名作品").strip()
+        actor = str(data.get("actor_name") or data.get("actor") or "").strip()
+        category = str(data.get("category") or "").strip()
+        publish_time = str(data.get("publish_time") or "")[:10]
+        extra = {
+            "title": title_text,
+            "code": code,
+            "actor": actor,
+            "category": category,
+            "publish_time": publish_time,
+            "detail_url": str(data.get("detail_url") or ""),
+        }
+        content = (
+            f"番号：{code}\n片名：{title_text}"
+            + (f"\n演员：{actor}" if actor else "")
+            + "\n完整比对已确认唯一对应的媒体条目，可在影视片库查看。"
+        )
+        return dispatch_notification(
+            f"Emby 已确认入库：[{code}]",
+            content,
+            cover_url=data.get("cover_url") or None,
+            event_type="emby_imported",
+            extra=extra,
+            code=code,
+            defer=defer,
+        )
+
+    @classmethod
+    def send_sync_summary(
+        cls,
+        scope_label: str,
+        stats: Dict[str, Any],
+        *,
+        code: str = "",
+        dedupe_key: Optional[str] = None,
+        defer: bool = True,
+    ) -> Dict[str, Any]:
+        """Emit one batch digest card when a sync/backfill/Emby batch has meaningful activity."""
+        from app.notification_delivery import dispatch_notification
+
+        new_found = int(stats.get("new_found") or 0)
+        submitted = int(stats.get("submitted") or 0)
+        skipped = int(stats.get("skipped") or 0)
+        review_required = int(stats.get("review_required") or 0)
+        failed = int(stats.get("failed") or 0)
+        imported = int(stats.get("imported") or 0)
+        guardrail_skipped = stats.get("guardrail_skipped") or {}
+        from app.subscription_guardrails import format_guardrail_summary
+        guardrail_line = format_guardrail_summary(guardrail_skipped)
+
+        if new_found == 0 and submitted == 0 and review_required == 0 and failed == 0 and imported == 0 and not guardrail_line:
+            return {"success": True, "skipped_idle": True, "delivery_ids": []}
+
+        actors = [str(a).strip() for a in (stats.get("actors") or []) if str(a).strip()]
+        actor_line = "、".join(actors[:6]) + (f" 等 {len(actors)} 位" if len(actors) > 6 else "")
+        lines = []
+        if imported:
+            lines.append(f"Emby 新入库：{imported} 部")
+        if new_found:
+            lines.append(f"新发现作品：{new_found} 部")
+        if submitted:
+            lines.append(f"新入队转存：{submitted} 部")
+        if guardrail_line:
+            lines.append(guardrail_line)
+        if skipped:
+            lines.append(f"跳过已有/未达范围：{skipped} 部")
+        if review_required:
+            lines.append(f"新增待核查/冲突：{review_required} 项")
+        if failed:
+            lines.append(f"处理失败：{failed} 项")
+        samples = [str(s).strip() for s in (stats.get("samples") or []) if str(s).strip()]
+        if samples:
+            lines.append("示例：" + " / ".join(samples[:8]) + (f" 等 {len(samples)} 部" if len(samples) > 8 else ""))
+        overview = "\n".join(lines)
+        title = f"{scope_label}汇总"
+        extra = {
+            "title": title,
+            "code": code,
+            "actor": actor_line,
+            "overview": overview,
+            "summary_stats": {
+                "new_found": new_found,
+                "submitted": submitted,
+                "skipped": skipped,
+                "review_required": review_required,
+                "failed": failed,
+                "imported": imported,
+            },
+        }
+        return dispatch_notification(
+            title,
+            overview,
+            event_type="sync_summary",
+            extra=extra,
+            code=code,
+            dedupe_key=dedupe_key,
+            defer=defer,
+        )
+
+    @classmethod
+    def send_test_notification(cls, channel: Optional[str] = None) -> Dict[str, Any]:
+        from app.database import get_all_settings
+        from app.notification_channels import SUPPORTED_CHANNELS, resolve_notification_channels
+
+        if channel is not None and str(channel).strip():
+            target = str(channel).strip().lower()
+            if target not in SUPPORTED_CHANNELS:
+                return {"success": False, "error": f"不支持的通知通道: {channel}"}
+        else:
+            settings = get_all_settings()
+            resolved = resolve_notification_channels(settings)
+            enabled = [ch for ch in SUPPORTED_CHANNELS if resolved.get(ch, {}).get("enabled")]
+            target = enabled[0] if enabled else get_setting("webhook_type", "bark").lower()
+
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         title = "🎉 CNMuse 消息通知测试"
-        content = f"通道：{channel.upper()}\n时间：{now}\n这是一条连通性测试，不代表转存、刮削或 Emby 已完成。"
-        return cls.send_notification(title, content, event_type="test")
+        content = f"通道：{target.upper()}\n时间：{now}\n这是一条连通性测试，不代表转存、刮削或 Emby 已完成。"
+        return cls.deliver_to_channel(target, title, content, event_type="test")
+
+
+from app.notification_delivery import register_channel_sender as _register_channel_sender
+_register_channel_sender(lambda *args, **kwargs: Notifier.deliver_to_channel(*args, **kwargs))

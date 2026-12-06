@@ -32,9 +32,22 @@ def _record(conn, title, content, *, event_type='info', level=None, code='', job
     return cursor.lastrowid if cursor.rowcount else None
 
 
-def record(conn, title, content, **kwargs):
+def record(conn, title, content, *, deliver=False, cover_url=None, extra=None, **kwargs):
     try:
-        return _record(conn, title, content, **kwargs)
+        nid = _record(conn, title, content, **kwargs)
+        if nid and deliver:
+            from app.notification_delivery import enqueue_deliveries
+
+            enqueue_deliveries(
+                conn,
+                nid,
+                event_type=kwargs.get("event_type", "info"),
+                title=title,
+                content=content,
+                cover_url=cover_url,
+                extra=extra,
+            )
+        return nid
     except Exception:
         # Do not recursively write logs through this same busy transaction.
         logging.getLogger(__name__).warning('站内消息保存失败；原操作结果保留')
@@ -93,9 +106,12 @@ def snapshot(*, unread_only=False, level='all', page=1, limit=20):
             FROM app_notifications WHERE deleted_at IS NULL''').fetchone()
         total = conn.execute('SELECT COUNT(*) FROM app_notifications'+where, params).fetchone()[0]
         items = [dict(row) for row in conn.execute('SELECT * FROM app_notifications'+where+' ORDER BY id DESC LIMIT ? OFFSET ?', params+[limit,(page-1)*limit])]
+        from app.notification_delivery import deliveries_for_notifications
+        deliveries_map = deliveries_for_notifications(conn, [item['id'] for item in items])
     for item in items:
         item.pop('dedupe_key', None)
         item.pop('deleted_at', None)
+        item['deliveries'] = deliveries_map.get(item['id'], [])
     return {'success': True, 'items': items, 'total': total, 'unread_count': summary['unread_count'],
             'total_count': summary['total_count'], 'read_count': summary['read_count'],
             'latest_id': summary['latest_id'], 'page': page, 'limit': limit, 'has_more': page*limit < total}
@@ -151,7 +167,10 @@ def record_job_result(conn, job, success, result, error):
     code = payload.get('code', '') if isinstance(payload, dict) else ''
     detail = f"任务类型：{job['job_type']}\n"+(str(error or '') if not success else '任务已执行，仍有资源需要核查；请查看任务结果。')
     record(conn, f"后台任务{'失败' if not success else '待核查'}：#{job['id']}", detail,
-           event_type='job_failed' if not success else 'job_review', code=code, job_id=job['id'])
+           event_type='job_failed' if not success else 'job_review', code=code, job_id=job['id'],
+           deliver=True, extra={'code': code, 'title': f"后台任务{'失败' if not success else '待核查'}：#{job['id']}"})
 
 
 register_job_result_hook(record_job_result)
+from app.notification_delivery import register_notice_recorder as _register_notice_recorder
+_register_notice_recorder(record)

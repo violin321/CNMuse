@@ -712,6 +712,20 @@ DEFAULT_TELEGRAM_TEMPLATES = {
         "{% if overview %}⚠️ <b>处理详情：</b>\n<blockquote>{{overview}}</blockquote>\n{% endif %}"
         "<i>主视频已整理；海报、NFO 和 Emby 入库请继续核验。</i>"
     ),
+    "telegram_template_emby_imported": (
+        "<b>🎉 {{title}} · 已确认入库 Emby</b>\n"
+        "{% if code %}🏷 <b>番号：</b><code>{{code}}</code>\n{% endif %}"
+        "{% if actor %}💃 <b>演员：</b>{{actor}}\n{% endif %}"
+        "{% if category %}🎬 <b>厂牌：</b>{{category}}\n{% endif %}"
+        "{% if publish_time %}📅 <b>发布日期：</b>{{publish_time}}\n{% endif %}"
+        "<i>完整比对已确认唯一对应的媒体条目，可在影视片库查看。</i>"
+    ),
+    "telegram_template_sync_summary": (
+        "<b>📊 {{title}}</b>\n"
+        "{% if actor %}💃 <b>涉及艺人：</b>{{actor}}\n{% endif %}"
+        "{% if overview %}\n<blockquote>{{overview}}</blockquote>\n{% endif %}"
+        "<i>本次批处理已合并播报，避免逐部消息刷屏。</i>"
+    ),
 }
 
 DEFAULT_SETTINGS = {
@@ -728,16 +742,24 @@ DEFAULT_SETTINGS = {
     
     # 过滤与黑名单
     "keyword_blacklist": "预告,花絮,解说",
+    "subscription_max_actors_per_video": "0",
+    "subscription_max_push_per_run": "0",
     "sync_on_subscribe": "true",
 
-    # 消息通知 (Apple 规范通知系统: Bark / 企业微信 / Telegram / 飞书 / 钉钉 / Server酱)
+    # 消息通知 (多渠道独立路由: Telegram / Bark / 企业微信 / 飞书 / 钉钉 / Server酱 / Generic)
     "webhook_enabled": "false",
     "webhook_type": "bark",
+    "notification_channels_json": "",
+    "cnmuse_public_url": "",
+    "telegram_spoiler": "false",
     "webhook_url": "",
+    "wecom_webhook_url": "",
     "bark_server_url": "https://api.day.app",
     "bark_key": "",
     "telegram_bot_token": "",
     "telegram_chat_id": "",
+    "telegram_bot_commands_enabled": "false",
+    "telegram_allowed_chat_ids": "",
     "dingtalk_access_token": "",
     "feishu_webhook_url": "",
     "serverchan_sendkey": "",
@@ -747,6 +769,8 @@ DEFAULT_SETTINGS = {
     "telegram_template_mdc_success": "",
     "telegram_template_clean": "",
     "telegram_template_fallback": "",
+    "telegram_template_emby_imported": "",
+    "telegram_template_sync_summary": "",
 
     # Emby 媒体库
     "emby_enabled": "false",
@@ -805,20 +829,24 @@ def get_setting(key: str, default: Any = None) -> Any:
 
 SECRET_SETTING_KEYS = frozenset({
     "proxy",  # Proxy URLs may include authentication credentials.
-    "webhook_url", "bark_key", "telegram_bot_token", "telegram_chat_id",
+    "webhook_url", "wecom_webhook_url", "bark_key", "telegram_bot_token", "telegram_chat_id",
+    "telegram_allowed_chat_ids",
     "dingtalk_access_token", "feishu_webhook_url", "serverchan_sendkey",
     "emby_api_key", "cd2_token", "cd2_password", "mdcng_api_key",
 })
 
 
-def get_public_settings() -> Dict[str, str]:
-    settings = get_all_settings()
+def get_public_settings() -> Dict[str, Any]:
+    from app.notification_channels import resolve_notification_channels
+
+    settings: Dict[str, Any] = get_all_settings()
     # The editor should not look empty on a fresh install. An empty persisted
     # value still remains meaningful to the notifier: it selects the legacy
     # built-in formatter until the user saves a custom template.
     for key, template in DEFAULT_TELEGRAM_TEMPLATES.items():
         if not str(settings.get(key) or "").strip():
             settings[key] = template
+    settings["notification_channels"] = resolve_notification_channels(settings)
     for key in SECRET_SETTING_KEYS:
         settings[f"{key}_configured"] = bool(settings.get(key))
         settings[key] = ""

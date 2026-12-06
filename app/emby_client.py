@@ -322,6 +322,8 @@ class EmbyClient:
                         alias_owners.setdefault(alias, set()).add(int(video["id"]))
 
                 # A failed or partial fetch never reaches this transaction.
+                newly_imported: list[tuple[int, dict]] = []
+                enqueued_any = False
                 for video in videos:
                     binding = bindings.get(video['id'])
                     if binding:
@@ -344,9 +346,11 @@ class EmbyClient:
                                      (1 if item_id else 0, item_id, now, video['id']))
                         if item_id and (not video['in_emby'] or video['emby_item_id'] != item_id):
                             from app.notifications import record
-                            record(conn, f"Emby 已确认入库：[{video['code']}]",
-                                   '来源、文件及受审绑定均已核验，可在影视片库查看。',
-                                   event_type='emby_imported', code=video['code'])
+                            nid = record(conn, f"Emby 已确认入库：[{video['code']}]",
+                                         '来源、文件及受审绑定均已核验，可在影视片库查看。',
+                                         event_type='emby_imported', code=video['code'])
+                            if nid:
+                                newly_imported.append((nid, dict(video)))
                         matched_count += bool(item_id)
                         continue
                     primary = _canonical_code(video["code"])
@@ -374,12 +378,88 @@ class EmbyClient:
                     """, (1 if item_id else 0, item_id, now, video["id"]))
                     if item_id and (not video['in_emby'] or video['emby_item_id'] != item_id):
                         from app.notifications import record
-                        record(conn, f"Emby 已确认入库：[{video['code']}]", '完整比对已确认唯一对应的媒体条目，可在影视片库查看。',
-                               event_type='emby_imported', code=video['code'])
+                        nid = record(conn, f"Emby 已确认入库：[{video['code']}]", '完整比对已确认唯一对应的媒体条目，可在影视片库查看。',
+                                     event_type='emby_imported', code=video['code'])
+                        if nid:
+                            newly_imported.append((nid, dict(video)))
                     matched_count += bool(item_id)
+
+                if newly_imported:
+                    from app.notification_delivery import enqueue_deliveries
+                    if len(newly_imported) < 5:
+                        for nid, vdata in newly_imported:
+                            code = str(vdata.get("code") or "")
+                            title_text = str(vdata.get("title") or code or "未命名作品")
+                            actor = str(vdata.get("actor_name") or "")
+                            extra = {
+                                "title": title_text,
+                                "code": code,
+                                "actor": actor,
+                                "category": str(vdata.get("category") or ""),
+                                "publish_time": str(vdata.get("publish_time") or "")[:10],
+                                "detail_url": str(vdata.get("detail_url") or ""),
+                            }
+                            body = (
+                                f"番号：{code}\n片名：{title_text}"
+                                + (f"\n演员：{actor}" if actor else "")
+                                + "\n完整比对已确认唯一对应的媒体条目，可在影视片库查看。"
+                            )
+                            if enqueue_deliveries(
+                                conn,
+                                nid,
+                                event_type="emby_imported",
+                                title=f"Emby 已确认入库：[{code}]",
+                                content=body,
+                                cover_url=vdata.get("cover_url") or None,
+                                extra=extra,
+                            ):
+                                enqueued_any = True
+                    else:
+                        from app.notifications import record
+                        samples = [
+                            f"{v.get('code') or ''} {v.get('title') or ''}".strip()
+                            for _, v in newly_imported[:8]
+                        ]
+                        actors = list(dict.fromkeys(
+                            str(v.get("actor_name") or "").strip()
+                            for _, v in newly_imported
+                            if str(v.get("actor_name") or "").strip()
+                        ))
+                        overview = (
+                            f"Emby 新入库：{len(newly_imported)} 部\n"
+                            + "示例：" + " / ".join(samples)
+                            + (f" 等 {len(newly_imported)} 部" if len(newly_imported) > 8 else "")
+                        )
+                        summary_title = "Emby 批量入库汇总"
+                        summary_nid = record(
+                            conn,
+                            summary_title,
+                            overview,
+                            event_type="sync_summary",
+                        )
+                        if summary_nid and enqueue_deliveries(
+                            conn,
+                            summary_nid,
+                            event_type="sync_summary",
+                            title=summary_title,
+                            content=overview,
+                            extra={
+                                "title": summary_title,
+                                "actor": "、".join(actors[:6]) + (f" 等 {len(actors)} 位" if len(actors) > 6 else ""),
+                                "overview": overview,
+                                "summary_stats": {"imported": len(newly_imported)},
+                            },
+                        ):
+                            enqueued_any = True
                 from app.supplement_publication import reconcile_library
                 reconcile_library(conn, items)
                 conn.commit()
+            if enqueued_any:
+                try:
+                    from app.scheduler import request_delivery_wakeup
+                    request_delivery_wakeup()
+                except Exception:
+                    pass
             message = f"Emby 完整比对 {len(items)} 项，本地已入库 {matched_count} 部"
             log_event("INFO", message, "emby")
             return {"success": True, "total_emby_items": len(items), "matched_count": matched_count,

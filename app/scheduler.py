@@ -243,10 +243,42 @@ def job_mdc_auto_bridge():
 
 def job_process_queue():
     try:
+        job_notification_delivery()
+    except Exception:
+        pass
+    try:
         from app.jobs import process_one_background_job
         process_one_background_job()
     except Exception as exc:
         log_event("ERROR", f"后台任务队列巡检异常: {type(exc).__name__}", "jobs")
+
+
+def job_notification_delivery():
+    try:
+        from app.notification_delivery import process_due_deliveries
+        process_due_deliveries(limit=20)
+    except Exception as exc:
+        log_event("WARNING", f"通知外发队列巡检异常: {type(exc).__name__}", "notifier")
+
+
+def request_delivery_wakeup(delay_seconds: float = 0) -> None:
+    """Wake the lightweight notification delivery worker promptly after enqueueing."""
+    try:
+        scheduler = get_scheduler()
+        if not scheduler.running:
+            return
+        run_at = datetime.now() + timedelta(seconds=max(0, delay_seconds))
+        scheduler.add_job(
+            job_notification_delivery,
+            trigger=DateTrigger(run_date=run_at),
+            id="job_notification_delivery_wakeup",
+            name="即时通知外发唤醒",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+    except Exception:
+        pass
 
 
 def _add_worker(scheduler: BackgroundScheduler) -> None:
@@ -262,6 +294,10 @@ def _add_worker(scheduler: BackgroundScheduler) -> None:
         coalesce=True,
         max_instances=1,
     )
+
+
+from app.notification_delivery import register_delivery_wakeup as _register_delivery_wakeup
+_register_delivery_wakeup(request_delivery_wakeup)
 
 
 def start_scheduler():

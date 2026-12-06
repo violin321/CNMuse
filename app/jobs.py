@@ -124,7 +124,7 @@ def _history_transfer_eligible(conn, actor_name: str, code: str | None = None):
     query = """SELECT v.* FROM videos v
         WHERE EXISTS (SELECT 1 FROM video_actors va WHERE va.video_id = v.id AND va.actor_id = ?)
           AND COALESCE(v.media_type, 'movie') != 'collection'
-          AND COALESCE(v.mdc_status, 'none') != 'collection_review'
+          AND COALESCE(v.mdc_status, 'none') NOT IN ('collection_review', 'duplicate_covered')
           AND COALESCE(v.in_emby, 0) = 0
           AND TRIM(COALESCE(v.magnet, '')) != ''
           AND NOT EXISTS (SELECT 1 FROM download_tasks d WHERE d.video_code = v.code OR d.magnet = v.magnet)
@@ -139,11 +139,27 @@ def _history_transfer_eligible(conn, actor_name: str, code: str | None = None):
         params.append(code)
     query += " ORDER BY v.publish_time DESC, v.id DESC"
     from app.source_metadata import load_detail_cache, transfer_metadata_matches
+    from app.subscription_guardrails import evaluate_auto_transfer_guardrails
+    blacklist = get_setting("keyword_blacklist", "")
+    try:
+        max_actors_cap = max(0, int(get_setting("subscription_max_actors_per_video", "0") or 0))
+    except (TypeError, ValueError):
+        max_actors_cap = 0
     eligible = []
     for row in conn.execute(query, params).fetchall():
         observed = load_detail_cache(conn, row["id"], row["detail_url"])
         if (observed and actor["id"] in observed.get("verified_actor_ids", [])
                 and transfer_metadata_matches(dict(row), observed)):
+            guard = evaluate_auto_transfer_guardrails(
+                title=row["title"] or "",
+                verified_actor_ids=observed.get("verified_actor_ids"),
+                keyword_blacklist=blacklist,
+                max_actors_per_video=max_actors_cap,
+                pushed_so_far=0,
+                max_push_per_run=0,
+            )
+            if not guard["allowed"]:
+                continue
             eligible.append(row["code"])
     return eligible
 
@@ -157,11 +173,19 @@ def queue_actor_history_transfers(actor_name: str) -> dict[str, Any]:
         except LookupError:
             actor = None
         if not actor or not actor["history_complete"] or not actor["is_subscribed"]:
-            return {"success": True, "transfer_queued": 0, "transfer_skipped": 0}
+            return {"success": True, "transfer_queued": 0, "transfer_skipped": 0, "guardrail_skipped": {}}
         codes = _history_transfer_eligible(conn, actor_name)
+    try:
+        max_push = max(0, int(get_setting("subscription_max_push_per_run", "0") or 0))
+    except (TypeError, ValueError):
+        max_push = 0
     queued = 0
     duplicates = 0
+    capped = 0
     for code in codes:
+        if max_push > 0 and queued >= max_push:
+            capped += 1
+            continue
         job = enqueue_background_job(
             "push_video", {"code": code, "history_actor": actor_name},
             dedupe_key=f"push_video:{code}",
@@ -170,8 +194,15 @@ def queue_actor_history_transfers(actor_name: str) -> dict[str, Any]:
             duplicates += 1
         else:
             queued += 1
-    log_event("INFO", f"演员 [{actor_name}] 全历史转存：排队 {queued} 部，已在队列 {duplicates} 部；其余无磁力、合集、已入库或有本地任务的影片未重复提交", "subscription")
-    return {"success": True, "transfer_queued": queued, "transfer_skipped": duplicates}
+    guardrail_skipped = {"max_push_per_run": capped} if capped else {}
+    cap_note = f"，防爆仓跳过 {capped} 部（达单轮上限 {max_push}）" if capped else ""
+    log_event("INFO", f"演员 [{actor_name}] 全历史转存：排队 {queued} 部，已在队列 {duplicates} 部{cap_note}；其余无磁力、合集、已入库或有本地任务的影片未重复提交", "subscription")
+    return {
+        "success": True,
+        "transfer_queued": queued,
+        "transfer_skipped": duplicates,
+        "guardrail_skipped": guardrail_skipped,
+    }
 
 
 def _handle_publish_supplement(payload: dict[str, Any]) -> Any:
@@ -347,11 +378,25 @@ def _handle_backfill_actor(payload: dict[str, Any]) -> Any:
     if not name:
         raise ValueError("历史补录任务缺少艺人名称")
     result = _require_success(
-        MadouScraper().fetch_actor_videos(name, auto_push=False, backfill_history=True),
+        MadouScraper().fetch_actor_videos(name, auto_push=False, backfill_history=True, suppress_item_notify=True),
         "历史补录未完成",
     )
     if payload.get("transfer_history") is True:
         result.update(queue_actor_history_transfers(name))
+    from app.notifier import Notifier
+    Notifier.send_sync_summary(
+        f"艺人 [{name}] 历史补录",
+        {
+            "actors": [name],
+            "new_found": int(result.get("discovered_new") or 0),
+            "submitted": int(result.get("transfer_queued") or result.get("pushed_count") or 0),
+            "skipped": int(result.get("unchanged_count") or 0),
+            "review_required": int(result.get("skipped") or 0),
+            "failed": int(result.get("failed_page_count") or 0) + int(result.get("failed_detail_count") or 0),
+            "guardrail_skipped": result.get("guardrail_skipped") or {},
+        },
+        defer=True,
+    )
     return result
 
 
@@ -391,10 +436,24 @@ def _handle_reconcile_actor(payload: dict[str, Any]) -> Any:
     if not actor or not actor["is_subscribed"]:
         return {"success": True, "skipped": True}
     result = _require_success(
-        MadouScraper().fetch_actor_videos(name, auto_push=False, reconcile_history=True),
+        MadouScraper().fetch_actor_videos(name, auto_push=False, reconcile_history=True, suppress_item_notify=True),
         "订阅全量对账未完成",
     )
     result.update(queue_actor_history_transfers(name))
+    from app.notifier import Notifier
+    Notifier.send_sync_summary(
+        f"艺人 [{name}] 全量查漏",
+        {
+            "actors": [name],
+            "new_found": int(result.get("discovered_new") or 0),
+            "submitted": int(result.get("transfer_queued") or result.get("pushed_count") or 0),
+            "skipped": int(result.get("unchanged_count") or 0),
+            "review_required": int(result.get("skipped") or 0),
+            "failed": int(result.get("failed_page_count") or 0) + int(result.get("failed_detail_count") or 0),
+            "guardrail_skipped": result.get("guardrail_skipped") or {},
+        },
+        defer=True,
+    )
     return result
 
 
@@ -421,10 +480,32 @@ def _handle_sync_actor(payload: dict[str, Any]) -> Any:
     # automatic-transfer switch. Scheduled and subscribe-triggered jobs
     # resolve the current setting again at execution time.
     manual_push = payload.get("manual") is True
-    return _require_success(
-        MadouScraper().fetch_actor_videos(name, max_pages=pages, auto_push=True if manual_push else None),
+    automatic = payload.get("automatic") is True or not manual_push
+    result = _require_success(
+        MadouScraper().fetch_actor_videos(
+            name,
+            max_pages=pages,
+            auto_push=True if manual_push else None,
+            suppress_item_notify=automatic,
+        ),
         "艺人作品同步失败",
     )
+    if automatic:
+        from app.notifier import Notifier
+        Notifier.send_sync_summary(
+            f"艺人 [{name}] 同步",
+            {
+                "actors": [name],
+                "new_found": int(result.get("discovered_new") or 0),
+                "submitted": int(result.get("pushed_count") or 0),
+                "skipped": int(result.get("unchanged_count") or 0),
+                "review_required": int(result.get("skipped") or 0),
+                "failed": int(result.get("failed_page_count") or 0) + int(result.get("failed_detail_count") or 0),
+                "guardrail_skipped": result.get("guardrail_skipped") or {},
+            },
+            defer=True,
+        )
+    return result
 
 
 def _handle_sync_subscriptions(payload: dict[str, Any]) -> Any:

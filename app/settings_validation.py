@@ -6,7 +6,7 @@ from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 BOOLEAN_KEYS = frozenset({
-    "sync_on_subscribe", "webhook_enabled", "emby_enabled", "emby_auto_sync",
+    "sync_on_subscribe", "webhook_enabled", "telegram_spoiler", "telegram_bot_commands_enabled", "emby_enabled", "emby_auto_sync",
     "cd2_enabled", "mdcng_enabled", "mdcng_auto_trigger",
     "mdcng_fallback_clean", "mdcng_require_metadata_verification", "scheduler_enabled",
     "auto_push_download",
@@ -14,6 +14,8 @@ BOOLEAN_KEYS = frozenset({
 })
 INTEGER_RANGES = {
     "max_pages_per_actor": (1, 50),
+    "subscription_max_actors_per_video": (0, 20),
+    "subscription_max_push_per_run": (0, 200),
     "source_recheck_interval_hours": (1, 168),
     "source_recheck_batch_size": (1, 100),
     "actor_update_interval_hours": (1, 24 * 30),
@@ -29,12 +31,12 @@ ENUM_VALUES = {
     "webhook_type": {"bark", "wecom", "telegram", "feishu", "dingtalk", "serverchan", "generic"},
 }
 URL_KEYS = frozenset({
-    "base_url", "webhook_url", "bark_server_url", "feishu_webhook_url",
+    "base_url", "cnmuse_public_url", "webhook_url", "wecom_webhook_url", "bark_server_url", "feishu_webhook_url",
     "emby_server_url", "emby_public_url", "cd2_server_url", "cd2_public_url",
     "mdcng_server_url", "mdcng_public_url", "flaresolverr_url",
 })
 OPTIONAL_URL_KEYS = frozenset({
-    "webhook_url", "feishu_webhook_url", "emby_public_url",
+    "cnmuse_public_url", "webhook_url", "wecom_webhook_url", "feishu_webhook_url", "emby_public_url",
     "cd2_public_url", "mdcng_public_url", "mdcng_server_url", "flaresolverr_url",
 })
 PATH_KEYS = frozenset({"cd2_dest_folder", "cd2_staging_folder", "cd2_collection_folder", "mdcng_nfo_root"})
@@ -129,6 +131,18 @@ def _validate_source_aliases(value: str) -> str:
     return ",".join(aliases)
 
 
+def _validate_telegram_chat_id_list(value: str) -> str:
+    cleaned = []
+    for part in re.split(r"[,，\s]+", str(value or "").strip()):
+        if not part:
+            continue
+        if not re.fullmatch(r"-?\d{1,24}", part):
+            raise ValueError("telegram_allowed_chat_ids 仅支持逗号分隔的数字 Chat ID")
+        if part not in cleaned:
+            cleaned.append(part)
+    return ",".join(cleaned)
+
+
 def _validate_part_suffix_template(value: str) -> str:
     value = value.strip()
     if not value:
@@ -151,8 +165,9 @@ def validate_settings_update(
 ) -> dict[str, str]:
     """Return a complete normalized settings snapshot or raise before any write."""
     merged = {key: str(value) for key, value in current.items() if key in allowed_keys}
+    channels_json_updated = False
     for key, raw in updates.items():
-        if key.endswith("_configured"):
+        if key.endswith("_configured") or key == "notification_channels":
             continue
         if key not in allowed_keys:
             raise ValueError(f"未知设置项: {key}")
@@ -177,10 +192,16 @@ def validate_settings_update(
                 raise ValueError(f"{key} 内容过长")
             if key in ENUM_VALUES and value not in ENUM_VALUES[key]:
                 raise ValueError(f"{key} 不是受支持的选项")
-            if key in URL_KEYS:
+            if key == "notification_channels_json":
+                from app.notification_channels import validate_notification_channels_json
+                value = validate_notification_channels_json(value)
+                channels_json_updated = True
+            elif key in URL_KEYS:
                 value = _validate_url(key, value)
             elif key == "source_url_aliases":
                 value = _validate_source_aliases(value)
+            elif key == "telegram_allowed_chat_ids":
+                value = _validate_telegram_chat_id_list(value)
             elif key == "proxy":
                 value = _validate_proxy(value)
             elif key in PATH_KEYS:
@@ -190,4 +211,11 @@ def validate_settings_update(
             elif key == "user_agent" and not value:
                 raise ValueError("user_agent 不能为空")
         merged[key] = value
+    if channels_json_updated and merged.get("notification_channels_json"):
+        from app.notification_channels import resolve_notification_channels
+        resolved = resolve_notification_channels(merged)
+        enabled_channels = [ch for ch, cfg in resolved.items() if cfg.get("enabled")]
+        merged["webhook_enabled"] = "true" if enabled_channels else "false"
+        if enabled_channels and merged.get("webhook_type") not in enabled_channels:
+            merged["webhook_type"] = enabled_channels[0]
     return merged

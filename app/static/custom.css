@@ -2040,3 +2040,92 @@
 .publication-incorporated > summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 
 .review-comparison:not([open]) .review-detail-expanded, .review-comparison[open] .review-detail-collapsed { display: none; }
+
+/* Multi-channel notification cards & delivery badges */
+.notify-channel-card {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card) 85%, transparent);
+}
+.notify-channel-card-active {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.notification-deliveries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.delivery-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.delivery-badge-success {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+.delivery-badge-warning {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+.delivery-badge-error {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+.delivery-retry-btn {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.18);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.delivery-retry-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.28);
+}
+
+/* Live source search results panel (Actors & Library) */
+.source-search-panel {
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+.source-search-item {
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-card) 82%, transparent);
+}
+.source-search-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.source-search-badge.is-done {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+.source-search-badge.is-local {
+  background: rgba(56, 189, 248, 0.14);
+  color: #0284c7;
+}
+.dark .source-search-badge.is-local {
+  color: #38bdf8;
+}
+.source-search-badge.is-remote {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+}
+.dark .source-search-badge.is-remote {
+  color: #fbbf24;
+}
+.source-search-badge.is-exact {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}

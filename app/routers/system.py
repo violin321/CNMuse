@@ -8,7 +8,7 @@ import pathlib
 import sys
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
@@ -155,8 +155,11 @@ def test_cd2_service():
 
 
 @router.post("/api/services/test-notification")
-def test_notification_legacy():
-    return Notifier.send_test_notification()
+def test_notification_legacy(
+    payload: Optional[dict[str, Any]] = Body(default=None),
+    channel: Optional[str] = Query(default=None, max_length=32),
+):
+    return _run_test_notification(payload, channel)
 
 
 @router.get("/api/logs")
@@ -252,9 +255,28 @@ def get_emby_status():
     }
 
 
+def _run_test_notification(payload: Optional[dict[str, Any]], channel: Optional[str]):
+    from app.notification_channels import SUPPORTED_CHANNELS
+
+    chosen = channel
+    if payload is not None:
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=422, detail="请求体格式无效")
+        if payload.get("channel") is not None:
+            chosen = str(payload.get("channel") or "").strip().lower()
+    if chosen is not None:
+        chosen = chosen.strip().lower()
+        if chosen and chosen not in SUPPORTED_CHANNELS:
+            raise HTTPException(status_code=422, detail=f"不支持的通知通道: {chosen}")
+    return Notifier.send_test_notification(channel=chosen or None)
+
+
 @router.post("/api/settings/test-notification")
-def test_notification():
-    return Notifier.send_test_notification()
+def test_notification(
+    payload: Optional[dict[str, Any]] = Body(default=None),
+    channel: Optional[str] = Query(default=None, max_length=32),
+):
+    return _run_test_notification(payload, channel)
 
 
 @router.post("/api/mdcng/test-bridge")

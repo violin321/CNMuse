@@ -4,7 +4,13 @@
 
   function createSettingsModule(ctx) {
     const { ref, reactive, computed } = Vue;
-    const { cd2AuthList, webhookChannelList } = root.CNMuseModules.helpers;
+    const {
+      cd2AuthList,
+      webhookChannelList,
+      notificationEventGroups,
+      normalizeNotificationChannels,
+      serializeNotificationChannels,
+    } = root.CNMuseModules.helpers;
 
     const settings = ref({});
     const settingsLoaded = ref(false);
@@ -37,6 +43,50 @@
 
     const webhookMenuOpen = ref(false);
     const webhookMenuRef = ref(null);
+    const notificationChannels = reactive(normalizeNotificationChannels({}));
+    const expandedNotificationChannels = reactive({ telegram: true });
+    const testingNotificationChannel = ref('');
+
+    const syncNotificationChannelsFromSettings = (data) => {
+      const normalized = normalizeNotificationChannels(data || {});
+      for (const ch of webhookChannelList) {
+        notificationChannels[ch.value] = {
+          enabled: !!normalized[ch.value]?.enabled,
+          events: [...(normalized[ch.value]?.events || [])],
+        };
+        if (normalized[ch.value]?.enabled) {
+          expandedNotificationChannels[ch.value] = true;
+        }
+      }
+    };
+
+    const toggleNotificationChannel = (channel, forceValue = null) => {
+      if (!notificationChannels[channel]) return;
+      const next = forceValue === null ? !notificationChannels[channel].enabled : Boolean(forceValue);
+      notificationChannels[channel].enabled = next;
+      if (next) expandedNotificationChannels[channel] = true;
+    };
+
+    const toggleChannelEventGroup = (channel, groupKey) => {
+      const entry = notificationChannels[channel];
+      if (!entry) return;
+      const idx = entry.events.indexOf(groupKey);
+      if (idx === -1) entry.events.push(groupKey);
+      else entry.events.splice(idx, 1);
+    };
+
+    const toggleChannelExpand = (channel) => {
+      expandedNotificationChannels[channel] = !expandedNotificationChannels[channel];
+    };
+
+    const enabledNotificationChannelsSummary = computed(() => {
+      const active = webhookChannelList
+        .filter((ch) => notificationChannels[ch.value]?.enabled)
+        .map((ch) => ch.shortLabel || ch.label);
+      if (!active.length) return '尚未启用外部推送（仅保留站内通知）';
+      return `已启用 ${active.length} 个通道：${active.join('、')}`;
+    });
+
     const currentWebhookMeta = computed(() => {
       return webhookChannelList.find(c => c.value === (settings.value ? settings.value.webhook_type : '')) || webhookChannelList[0];
     });
@@ -99,6 +149,7 @@
         const res = await fetch('/api/settings');
         if (!res.ok) throw new Error('HTTP ' + res.status);
         settings.value = await res.json();
+        syncNotificationChannelsFromSettings(settings.value);
         settingsLoaded.value = true;
         fetchMcpInfo();
         return true;
@@ -170,14 +221,18 @@
     const saveSettings = async (silent = false) => {
       if (!settingsLoaded.value || settingsLoading.value) return false;
       try {
+        const payload = { ...settings.value };
+        payload.notification_channels_json = serializeNotificationChannels(notificationChannels);
+        delete payload.notification_channels;
         const res = await fetch('/api/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ settings: settings.value })
+          body: JSON.stringify({ settings: payload })
         });
         const data = await res.json();
         if (data.success) {
           settings.value = data.settings;
+          syncNotificationChannelsFromSettings(data.settings);
           if (!silent) ctx.showToast('系统配置已成功保存', 'success');
           ctx.fetchStats();
           return true;
@@ -334,18 +389,25 @@
       }
     };
 
-    const testNotification = async () => {
+    const testNotification = async (channel = null) => {
+      const targetChannel = typeof channel === 'string' && channel.trim() ? channel.trim() : null;
+      testingNotificationChannel.value = targetChannel || 'default';
       try {
         if (!await saveSettings(true)) return;
-        const resp = await fetch('/api/settings/test-notification', { method: 'POST' });
+        const init = targetChannel
+          ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channel: targetChannel }) }
+          : { method: 'POST' };
+        const resp = await fetch('/api/settings/test-notification', init);
         const data = await resp.json();
         if (data.success) {
-          ctx.showToast(data.message, 'success');
+          ctx.showToast(data.message || '测试通知已发送', 'success');
         } else {
-          ctx.showToast('通知发送失败: ' + (data.error || '未知错误'), 'error');
+          ctx.showToast('通知发送失败: ' + (data.detail || data.error || '未知错误'), 'error');
         }
       } catch (e) {
         ctx.showToast('请求异常: ' + e, 'error');
+      } finally {
+        testingNotificationChannel.value = '';
       }
     };
 
@@ -369,6 +431,14 @@
       selectCd2AuthType,
       webhookMenuOpen,
       webhookMenuRef,
+      notificationChannels,
+      notificationEventGroups,
+      expandedNotificationChannels,
+      testingNotificationChannel,
+      enabledNotificationChannelsSummary,
+      toggleNotificationChannel,
+      toggleChannelEventGroup,
+      toggleChannelExpand,
       currentWebhookMeta,
       selectWebhookType,
       webhookUrl,

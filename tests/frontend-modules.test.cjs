@@ -42,6 +42,7 @@ test('all frontend modules register cleanly on globalThis.CNMuseModules', () => 
     'createSourceResourcesModule',
     'createSupplementPublicationModule',
     'createSharedResourcesModule',
+    'createSourceSearchModule',
   ]) {
     assert.equal(typeof mods[factory], 'function', `expected factory ${factory}`);
   }

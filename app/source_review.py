@@ -112,7 +112,8 @@ def record_observation(conn, code, identities, *, state=None, final_url='', now=
         if added:
             content += f'；检测到 {added} 条新增磁链，请核查后处理'
         record(conn, f"{'资源复查失败' if failures else '资源待更新'}：[{code}]", content,
-               event_type='source_error' if failures else 'resource_update', code=code)
+               event_type='source_error' if failures else 'resource_update', code=code,
+               deliver=True, extra={'code': code, 'title': code})
     return check_record(conn, code)
 
 

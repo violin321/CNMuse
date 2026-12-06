@@ -105,14 +105,103 @@
   ];
 
   const webhookChannelList = [
-    { value: 'bark', label: 'Bark (iOS 最佳推荐推送)', icon: 'ph-bold ph-bell-simple', desc: '即时推送至 iPhone / iPad 锁屏与角标' },
-    { value: 'wecom', label: '企业微信群机器人 (Markdown)', icon: 'ph-bold ph-chat-circle-dots', desc: '企业微信群机器人 Markdown 卡片消息' },
-    { value: 'telegram', label: 'Telegram Bot', icon: 'ph-bold ph-paper-plane-tilt', desc: 'Telegram 机器人推送群组或私聊' },
-    { value: 'feishu', label: '飞书群机器人', icon: 'ph-bold ph-airplane', desc: '飞书群自定义 Bot 富文本消息' },
-    { value: 'dingtalk', label: '钉钉群机器人', icon: 'ph-bold ph-lightning', desc: '钉钉群自定义机器人即时消息' },
-    { value: 'serverchan', label: 'Server酱 (微信推送)', icon: 'ph-bold ph-wechat-logo', desc: '微信服务号推送通道' },
-    { value: 'generic', label: '通用 Webhook (HTTP POST)', icon: 'ph-bold ph-brackets-curly', desc: '标准 JSON 结构化数据包推送' }
+    { value: 'telegram', label: 'Telegram Bot', shortLabel: 'Telegram', icon: 'ph-bold ph-paper-plane-tilt', desc: '图文卡片、防社死遮罩与工作台深链直达' },
+    { value: 'bark', label: 'Bark (iOS 强提醒)', shortLabel: 'Bark', icon: 'ph-bold ph-bell-simple', desc: '即时推送至 iPhone / iPad 锁屏与角标' },
+    { value: 'wecom', label: '企业微信群机器人', shortLabel: '企业微信', icon: 'ph-bold ph-chat-circle-dots', desc: '企业微信群机器人 Markdown 卡片消息' },
+    { value: 'feishu', label: '飞书群机器人', shortLabel: '飞书', icon: 'ph-bold ph-airplane', desc: '飞书群自定义 Bot 富文本交互卡片' },
+    { value: 'dingtalk', label: '钉钉群机器人', shortLabel: '钉钉', icon: 'ph-bold ph-lightning', desc: '钉钉群自定义机器人即时消息' },
+    { value: 'serverchan', label: 'Server酱 (微信)', shortLabel: 'Server酱', icon: 'ph-bold ph-wechat-logo', desc: '微信服务号推送通道' },
+    { value: 'generic', label: '通用 Webhook (JSON)', shortLabel: 'Webhook', icon: 'ph-bold ph-brackets-curly', desc: '标准 JSON 结构化数据包 HTTP POST 推送' }
   ];
+
+  const notificationEventGroups = [
+    { value: 'review_alerts', label: '需人工处理与异常', desc: '合集确认、元数据冲突、源链变更、任务失败' },
+    { value: 'emby_ready', label: 'Emby 真实入库终态', desc: 'Emby 完整对账确认入库（≥5 部自动汇总防刷屏）' },
+    { value: 'sync_digest', label: '订阅与轮次汇总', desc: '关注变更、艺人定时同步与补录单条摘要卡' },
+    { value: 'transfer_process', label: '单部转存与过程', desc: '手动单部转存、洗版完成、MDC-NG 回调' }
+  ];
+
+  const DEFAULT_NEW_CHANNEL_EVENTS = ['review_alerts', 'emby_ready', 'sync_digest'];
+  const ALLOWED_EVENT_GROUP_SET = new Set(notificationEventGroups.map((g) => g.value));
+  const CHANNEL_LABEL_MAP = Object.fromEntries(webhookChannelList.map((ch) => [ch.value, ch.shortLabel || ch.label]));
+
+  const normalizeNotificationChannels = (settingsObj = {}) => {
+    let raw = settingsObj && typeof settingsObj.notification_channels === 'object' && settingsObj.notification_channels
+      ? settingsObj.notification_channels
+      : null;
+    if (!raw && settingsObj && typeof settingsObj.notification_channels_json === 'string' && settingsObj.notification_channels_json.trim()) {
+      try {
+        const parsed = JSON.parse(settingsObj.notification_channels_json);
+        if (parsed && typeof parsed === 'object') raw = parsed;
+      } catch (_) {}
+    }
+    const legacyEnabled = String(settingsObj?.webhook_enabled || 'false').toLowerCase() === 'true';
+    const legacyType = String(settingsObj?.webhook_type || 'bark').toLowerCase();
+    const out = {};
+    for (const ch of webhookChannelList) {
+      const entry = raw && raw[ch.value];
+      if (entry && typeof entry === 'object') {
+        const events = Array.isArray(entry.events)
+          ? [...new Set(entry.events.filter((e) => ALLOWED_EVENT_GROUP_SET.has(e)))]
+          : [...DEFAULT_NEW_CHANNEL_EVENTS];
+        out[ch.value] = { enabled: Boolean(entry.enabled), events };
+      } else {
+        const isLegacyActive = !raw && legacyEnabled && ch.value === legacyType;
+        out[ch.value] = {
+          enabled: isLegacyActive,
+          events: isLegacyActive ? notificationEventGroups.map((g) => g.value) : [...DEFAULT_NEW_CHANNEL_EVENTS],
+        };
+      }
+    }
+    return out;
+  };
+
+  const serializeNotificationChannels = (channelsMap = {}) => {
+    const out = {};
+    for (const ch of webhookChannelList) {
+      const entry = channelsMap[ch.value] || {};
+      const events = Array.isArray(entry.events)
+        ? [...new Set(entry.events.filter((e) => ALLOWED_EVENT_GROUP_SET.has(e)))]
+        : [...DEFAULT_NEW_CHANNEL_EVENTS];
+      out[ch.value] = { enabled: Boolean(entry.enabled), events };
+    }
+    return JSON.stringify(out);
+  };
+
+  const ALLOWED_DEEP_LINK_TABS = new Set(['workbench', 'library', 'actors', 'settings', 'logs']);
+  const parseDeepLinkQuery = (search) => {
+    if (!search || typeof search !== 'string') return null;
+    const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+    const tab = (params.get('tab') || '').trim().toLowerCase();
+    if (!tab || !ALLOWED_DEEP_LINK_TABS.has(tab)) return null;
+    const q = (params.get('q') || '').trim().slice(0, 120);
+    return { tab, q };
+  };
+
+  const formatDeliveryBadge = (delivery = {}) => {
+    const chLabel = CHANNEL_LABEL_MAP[delivery.channel] || delivery.channel || '未知渠道';
+    const status = String(delivery.status || 'pending').toLowerCase();
+    const attempt = Number(delivery.attempt || 0);
+    const maxAttempts = Math.max(1, Number(delivery.max_attempts || 3));
+    if (status === 'sent') {
+      return { tone: 'success', label: `${chLabel} 已送达`, canRetry: false, title: delivery.sent_at || '' };
+    }
+    if (status === 'failed') {
+      return {
+        tone: 'error',
+        label: `${chLabel} 发送失败`,
+        canRetry: true,
+        title: delivery.last_error || '发送失败，可点击重发',
+      };
+    }
+    const suffix = attempt > 0 ? `重试中 (${attempt}/${maxAttempts})` : '待发送';
+    return {
+      tone: 'warning',
+      label: `${chLabel} ${suffix}`,
+      canRetry: false,
+      title: delivery.last_error || '等待投递器自动发送',
+    };
+  };
 
   const taskStatusOptions = [
     { value: 'all', label: '全部' },
@@ -259,6 +348,12 @@
     subDateOptions,
     cd2AuthList,
     webhookChannelList,
+    notificationEventGroups,
+    DEFAULT_NEW_CHANNEL_EVENTS,
+    normalizeNotificationChannels,
+    serializeNotificationChannels,
+    parseDeepLinkQuery,
+    formatDeliveryBadge,
     taskStatusOptions,
     taskStatusLabel,
     formatSubDateRange,
