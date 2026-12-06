@@ -9,6 +9,10 @@ const {
   buildGroupDecisions,
   formatSize,
   activeTabs,
+  coverProxyUrl,
+  sortCandidatesBySize,
+  largestMainKey,
+  nextQueueCode,
 } = require('../app/static/attribution-review.js');
 
 const root = path.resolve(__dirname, '..');
@@ -79,4 +83,24 @@ test('attribution-review component is cache-busted in index.html and surfaced in
   assert.match(indexHtml, /\/static\/attribution-review\.js\?v=\{\{ASSET_VERSION\}\}/);
   assert.match(indexHtml, /<attribution-review/);
   assert.match(workbenchJs, /统一审核文件归属/);
+});
+
+test('sortCandidatesBySize orders largest first and largestMainKey skips suggested ignores', () => {
+  const rows = [
+    { path: 'trailer.mp4', size: 2_500_000_000, suggested_ignore: true },
+    { path: 'small.mp4', size: 120_000_000, suggested_ignore: false },
+    { path: 'main.mp4', size: 1_800_000_000, suggested_ignore: false },
+  ];
+  const sorted = sortCandidatesBySize(rows);
+  assert.deepEqual(sorted.map(r => r.path), ['trailer.mp4', 'main.mp4', 'small.mp4']);
+  assert.equal(largestMainKey(sorted, r => r.path), 'main.mp4');
+  assert.equal(largestMainKey([rows[2]], r => r.path), '');
+});
+
+test('coverProxyUrl and nextQueueCode support cover preview and continuous review queue', () => {
+  assert.equal(coverProxyUrl(''), '');
+  assert.equal(coverProxyUrl('https://img.example/a.jpg', 'card'), '/api/image-proxy?url=https%3A%2F%2Fimg.example%2Fa.jpg&size=card');
+  assert.equal(nextQueueCode(['A', 'B', 'C'], 'A'), 'B');
+  assert.equal(nextQueueCode(['A', 'B', 'C'], 'C'), 'B');
+  assert.equal(nextQueueCode(['A'], 'A'), '');
 });

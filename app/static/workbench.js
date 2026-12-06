@@ -27,6 +27,22 @@
     if (v.media_type === 'collection' && v.mdc_status !== 'collection_archived' && v.has_magnet && !v.active_job) return 'archive';
     return '';
   };
+  const rowQuickAction = item => {
+    if (!item || item.group_review_available) return null;
+    const action = resolvePrimaryAction(item, item.active_job ? [item.active_job] : []);
+    if (!action) return null;
+    if (action === 'attribution') return { action: 'attribution', kind: 'act', label: '审核归属' };
+    if (action === 'submit') return { action: 'submit', kind: 'queue', label: item.stage === 'transfer_failed' ? '重新转存' : '排队转存' };
+    if (action === 'inspect') return { action: 'inspect', kind: 'queue', label: '核查落盘' };
+    if (action === 'magnet') return { action: 'magnet', kind: 'act', label: '补链接' };
+    if (action === 'history') return { action: 'history', kind: 'history', label: '转存记录' };
+    if (action === 'resources') return { action: 'resources', kind: 'act', label: item.source_change_pending_count > 0 ? '核对来源' : '资源与补充' };
+    if (action === 'archive') return { action: 'archive', kind: 'act', label: '归档合集' };
+    if (action === 'jobs') return { action: 'jobs', kind: 'act', label: '查看任务' };
+    if (action === 'status') return { action: 'status', kind: 'act', label: '校正状态' };
+    return null;
+  };
+  const coverUrl = (url, size = 'avatar') => url ? '/api/image-proxy?url=' + encodeURIComponent(String(url)) + '&size=' + size : '';
   const queryKey = f => JSON.stringify([f.scope, f.stage, f.q.trim(), f.actor, f.page, f.sort_by || 'priority', f.reminder || '']);
   // Clamp the popover to the visual viewport, including the mobile keyboard.
   const filterMenuPlacement = (anchor, viewport) => {
@@ -40,7 +56,7 @@
     return { width: width + 'px', maxHeight: height + 'px', top: Math.max(upper, top) + 'px',
       left: Math.max(12, Math.min(anchor.left, viewport.width - width - 12)) + 'px' };
   };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { eligible, queryKey, filterMenuPlacement, resolvePrimaryAction };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { eligible, queryKey, filterMenuPlacement, resolvePrimaryAction, rowQuickAction };
   if (!root.Vue) return;
   const { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } = root.Vue;
   root.CNMuseWorkbench = {
@@ -149,6 +165,11 @@
         || (Number(v.value.leftover_candidate_count || 0) > 0 && v.value.stage !== 'review')
         || (hasSupplementPublication.value && hasAttributionWork.value)
       ));
+      const attributionQueueCodes = computed(() =>
+        data.items.filter(item => resolvePrimaryAction(item, item.active_job ? [item.active_job] : []) === 'attribution').map(item => item.code)
+      );
+      const failedCovers = reactive({});
+      const markCoverFailed = url => { if (url) failedCovers[url] = true; };
       const shortCodeReviewable = computed(() => v.value && !v.value.in_emby && v.value.media_type !== 'collection'
         && (['failed','metadata_conflict'].includes(v.value.mdc_status) || v.value.mdc_parser_code)
         && (!/^[a-z]{2,12}-?\d{2,8}(?:-\d{1,3})?$/i.test(v.value.code || '') || v.value.mdc_parser_code));
@@ -244,9 +265,19 @@
         // so closing a dialog resumes the same work instead of losing context.
         if (['library','settings','jobs'].includes(action)) closeDetail();
         busy.value = true;
-        try { await props.action?.(action, item); }
+        try {
+          const meta = action === 'attribution' ? { queueCodes: attributionQueueCodes.value } : undefined;
+          await props.action?.(action, item, meta);
+        }
         finally { busy.value = false; }
         if (!props.overlayOpen && props.active && selectedCode.value) refresh();
+      };
+      const runRowAction = async (item) => {
+        const quick = rowQuickAction(item);
+        if (!quick || busy.value) return;
+        if (quick.kind === 'queue') return queue(quick.action, [item]);
+        if (quick.kind === 'history') { emit('history', item.code); return; }
+        return act(quick.action, item);
       };
       watch(() => props.overlayOpen, async (open, previous) => {
         if (!open && previous && props.active && selectedCode.value) {
@@ -300,7 +331,7 @@
         window.visualViewport?.removeEventListener('resize', positionFilterMenu);
         disposed = true; if (previousOverflow !== undefined) document.body.style.overflow = previousOverflow; invalidate(); ++detailId; detailController?.abort(); clearInterval(timer); mediaQuery?.removeEventListener('change', updateMobile); });
       return { filter, data, groups, activeGroup, subnavOpen, isConcreteStage, visibleSubStages, showSubStages, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
-        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, hasAttributionWork, hasActiveJob, primaryAction, hasLegacyAttributionEntries, shortCodeReviewable, panel, mobile,
+        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, hasAttributionWork, hasActiveJob, primaryAction, hasLegacyAttributionEntries, attributionQueueCodes, failedCovers, markCoverFailed, coverUrl, rowQuickAction, runRowAction, shortCodeReviewable, panel, mobile,
         filterMenu, filterMenuQuery, filterMenuPanel, filterMenuStyle, filterMenuTitle, filterOptions, hasFilters, activeSort, activeReminder, visibleReminders,
         toggleFilterMenu, closeFilterMenu, pickFilter, resetFilters,
         moment, stateLabel, mdcLabels, count, eligible, choose, chooseReminder, showAllReminders, toggle, toggleAll, goPage, refresh, openDetail, closeDetail, panelKey, act, queue, emit };
@@ -321,14 +352,19 @@
   </div>
   </section>
   <section v-if="data.snapshot_at" class="apple-grouped-card cn-panel intake-reminders" aria-label="待办提醒" :aria-busy="loading">
-    <header><h3><i class="ph ph-bell-ringing" aria-hidden="true"></i>待办提醒</h3><span>{{filter.scope==='subscription' ? '订阅范围' : '全片库'}}<template v-if="filter.actor || filter.q"> · 已筛选</template></span></header>
+    <header>
+      <h3><i class="ph ph-bell-ringing" aria-hidden="true"></i>待办提醒</h3>
+      <div class="intake-reminders-meta">
+        <span>{{filter.scope==='subscription' ? '订阅范围' : '全片库'}}<template v-if="filter.actor || filter.q"> · 已筛选</template></span>
+        <button v-if="filter.scope!=='all' || filter.q || filter.actor" type="button" class="intake-reminder-all" @click="showAllReminders">查看全片库待办<i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
+      </div>
+    </header>
     <div v-if="visibleReminders.length" class="intake-reminder-items">
-      <button v-for="item in visibleReminders" :key="item.id" type="button" class="intake-reminder" :class="{active:filter.reminder===item.id,issue:item.id==='issues'}" :aria-pressed="filter.reminder===item.id" :aria-label="item.label+'，'+item.count+'部，查看影片'" @click="chooseReminder(item.id)">
-        <i :class="'ph '+item.icon" aria-hidden="true"></i><span><strong>{{item.label}}</strong><small>{{item.hint}}</small></span><b>{{item.count}} 部</b><i class="ph ph-caret-right" aria-hidden="true"></i>
+      <button v-for="item in visibleReminders" :key="item.id" type="button" class="intake-reminder" :class="{active:filter.reminder===item.id,issue:item.id==='issues'}" :aria-pressed="filter.reminder===item.id" :aria-label="item.label+'，'+item.count+'部，查看影片'" :title="item.hint" @click="chooseReminder(item.id)">
+        <i :class="'ph '+item.icon" aria-hidden="true"></i><strong>{{item.label}}</strong><b>{{item.count}} 部</b>
       </button>
     </div>
     <p v-else class="intake-reminder-empty">当前范围没有审核、发布或异常待办。</p>
-    <footer><span>提醒随筛选更新；同一影片可有多项待办。</span><button v-if="filter.scope!=='all' || filter.q || filter.actor" type="button" @click="showAllReminders">查看全片库待办<i class="ph ph-arrow-up-right" aria-hidden="true"></i></button></footer>
   </section>
   <div class="apple-grouped-card cn-panel intake-filters">
     <div class="intake-toolbar">
@@ -388,12 +424,13 @@
         <article v-for="item in data.items" :key="item.code" class="intake-row" :class="{selected:selectedCode===item.code, stale:loading}">
           <input v-if="canSelect(item)" type="checkbox" :checked="selected.includes(item.code)" @change="toggle(item.code)" :disabled="loading" :aria-label="'选择 '+item.code">
           <button class="intake-row-main" @click="openDetail(item)" :aria-label="'查看 '+item.code+' 入库详情'" :aria-pressed="selectedCode===item.code">
-            <span class="intake-film-mark"><i class="ph ph-film-strip" aria-hidden="true"></i></span>
+            <span class="intake-film-mark"><img v-if="item.cover_url && !failedCovers[item.cover_url]" :src="coverUrl(item.cover_url, 'avatar')" alt="" loading="lazy" @error="markCoverFailed(item.cover_url)"><i v-else class="ph ph-film-strip" aria-hidden="true"></i></span>
             <span class="intake-film"><span class="intake-film-line"><b>{{item.code}}</b><span>{{item.actor_name || '未关联艺人'}}</span></span><strong>{{item.title}}</strong><span class="intake-film-meta">发布 {{item.publish_time ? item.publish_time.slice(0,10) : '日期未知'}} <span v-if="item.attempt_count">· {{item.attempt_count}} 次提交记录</span></span></span>
             <span class="intake-row-state"><span class="intake-status" :class="item.group"><b></b>{{item.label}}</span><small v-if="item.active_job">#{{item.active_job.id}} {{stateLabel(item.active_job.status)}}</small><small v-else-if="item.supplement_pending_count">{{item.supplement_pending_count}} 条补充资源待审核</small><small v-else-if="item.supplement_publishable_count">{{item.supplement_publishable_count}} 个文件待发布</small><small v-else-if="item.shared_review_pending_count>0">共享资源待确认</small><small v-else-if="item.leftover_candidate_count">{{item.leftover_candidate_count}} 个候选待确认</small><small v-else-if="item.stage==='awaiting_file'">下载进度未核验</small><small v-else-if="item.in_emby && item.group==='attention'">Emby 已有 · 仍需处理</small></span>
             <i class="ph ph-caret-right intake-row-arrow" aria-hidden="true"></i>
           </button>
           <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-group-entry" @click="act('group-review', item)">集中审核归属</button>
+          <button v-else-if="rowQuickAction(item)" type="button" class="intake-button cn-control intake-row-cta" :disabled="busy" @click.stop="runRowAction(item)">{{rowQuickAction(item).label}}</button>
         </article>
       </div>
       <footer class="intake-pagination"><span>第 {{data.page}} / {{pages}} 页 · 每页 {{data.limit}} 部</span><div><button class="cn-control intake-button" :disabled="loading || data.page<=1" @click="goPage(data.page-1)" aria-label="工作台上一页"><i class="ph ph-caret-left"></i></button><button class="cn-control intake-button" :disabled="loading || data.page>=pages" @click="goPage(data.page+1)" aria-label="工作台下一页"><i class="ph ph-caret-right"></i></button></div></footer>
@@ -404,6 +441,9 @@
       <div v-if="detailLoading" class="intake-empty" role="status">正在读取详情…</div>
       <div v-else-if="detailError" class="intake-empty" role="alert"><p>{{detailError}}</p><button class="cn-control intake-button" @click="refresh">重试</button></div>
       <template v-else-if="v">
+        <div v-if="v.cover_url && !failedCovers[v.cover_url]" class="intake-detail-cover">
+          <img :src="coverUrl(v.cover_url, 'card')" alt="" loading="lazy" @error="markCoverFailed(v.cover_url)">
+        </div>
         <h4 class="intake-detail-title">{{v.title}}</h4>
         <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
         <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" :suppress-action="Boolean(primaryAction)" @action="act"></issue-inspector>

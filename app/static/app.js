@@ -137,8 +137,8 @@
           taskFilter.actor = ''; taskFilter.status = 'all'; taskFilter.page = 1;
           fetchTasks(1); ensureRead('taskActors', fetchTaskActors);
         };
-        const handleWorkbenchAction = async (action, video) => {
-          if (action === 'attribution') return openAttributionReview(video);
+        const handleWorkbenchAction = async (action, video, meta = null) => {
+          if (action === 'attribution') return openAttributionReview(video, '', '', meta?.queueCodes || []);
           if (action === 'review') return openCollectionReview(video);
           if (action === 'resources') return openSourceResources(video);
           if (action === 'publication') return openSupplementPublication(video, null, video.supplement_publish_batch_id || 0);
@@ -1410,10 +1410,29 @@
           note: ''
         });
 
-        const attributionReview = reactive({ show: false, code: '', video: null, tab: '', mode: '' });
-        const openAttributionReview = (video, tab = '', mode = '') => {
+        const attributionReview = reactive({ show: false, code: '', video: null, tab: '', mode: '', queue: [], autoNext: true });
+        const openAttributionReview = (video, tab = '', mode = '', queueCodes = []) => {
           if (!video?.code) return;
-          Object.assign(attributionReview, { show: true, code: video.code, video, tab, mode });
+          const seen = new Set();
+          const queue = [];
+          for (const raw of (Array.isArray(queueCodes) ? queueCodes : [])) {
+            const c = String(raw || '').trim();
+            if (c && !seen.has(c)) { seen.add(c); queue.push(c); }
+          }
+          if (!seen.has(video.code)) queue.unshift(video.code);
+          Object.assign(attributionReview, { show: true, code: video.code, video, tab, mode, queue });
+        };
+        const navigateAttributionReview = (payload) => {
+          const nextCode = typeof payload === 'string' ? payload : payload?.code;
+          const completedCode = typeof payload === 'object' ? payload?.completedCode : '';
+          if (completedCode) {
+            attributionReview.queue = attributionReview.queue.filter(c => c !== completedCode);
+          }
+          if (!nextCode) {
+            attributionReview.show = false;
+            return;
+          }
+          Object.assign(attributionReview, { code: nextCode, video: { code: nextCode }, tab: '', mode: '' });
         };
         const closeAttributionReview = () => {
           attributionReview.show = false;
@@ -2649,7 +2668,7 @@
           toggleThemeNext,
           currentTab,
           taskHistoryVisible, workbenchRequest, workbenchRevision, workbenchOverlayOpen, openWorkbench, openTaskHistory, handleWorkbenchAction, noteQueuedJob,
-          attributionReview, openAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback,
+          attributionReview, openAttributionReview, navigateAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback,
           actorProfile,
           actorProfileStages,
           actorIdentity, actorIdentityDialogRef, actorIdentityAliases, actorIdentitySources, actorIdentitySourceCount,

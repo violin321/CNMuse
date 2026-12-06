@@ -38,6 +38,42 @@
     return (n / 1024).toFixed(0) + ' KB';
   }
 
+  function coverProxyUrl(url, size = 'card') {
+    if (!url) return '';
+    return '/api/image-proxy?url=' + encodeURIComponent(String(url)) + '&size=' + encodeURIComponent(size);
+  }
+
+  function sortCandidatesBySize(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+      .map((item, idx) => ({ item, idx, size: Number(item?.size || 0) }))
+      .sort((a, b) => (b.size - a.size) || (a.idx - b.idx))
+      .map(entry => entry.item);
+  }
+
+  function largestMainKey(list, keyFn) {
+    if (!Array.isArray(list) || list.length < 2) return '';
+    let best = null;
+    let bestSize = 0;
+    for (const item of list) {
+      const sz = Number(item?.size || 0);
+      if (sz > bestSize && !item?.suggested_ignore) {
+        best = item;
+        bestSize = sz;
+      }
+    }
+    return best ? keyFn(best) : '';
+  }
+
+  function nextQueueCode(queue, currentCode) {
+    if (!Array.isArray(queue) || queue.length < 2) return '';
+    const idx = queue.indexOf(currentCode);
+    if (idx < 0) return queue[0] === currentCode ? (queue[1] || '') : (queue[0] || '');
+    if (idx + 1 < queue.length) return queue[idx + 1];
+    if (idx - 1 >= 0) return queue[idx - 1];
+    return '';
+  }
+
   function activeTabs(workspace) {
     if (!workspace || !workspace.sections) return [];
     const s = workspace.sections;
@@ -58,7 +94,17 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { candidateKey, suggestedIgnoreKeys, buildGroupDecisions, formatSize, activeTabs };
+    module.exports = {
+      candidateKey,
+      suggestedIgnoreKeys,
+      buildGroupDecisions,
+      formatSize,
+      activeTabs,
+      coverProxyUrl,
+      sortCandidatesBySize,
+      largestMainKey,
+      nextQueueCode,
+    };
   }
   if (!root.Vue) return;
 
@@ -70,8 +116,10 @@
       code: String,
       initialTab: { type: String, default: '' },
       initialMode: { type: String, default: '' },
+      queue: { type: Array, default: () => [] },
+      autoNext: { type: Boolean, default: true },
     },
-    emits: ['close', 'mutated', 'fallback', 'notify'],
+    emits: ['close', 'mutated', 'fallback', 'notify', 'navigate', 'update:autoNext'],
     setup(props, { emit }) {
       const loading = ref(false);
       const refreshing = ref('');
@@ -82,6 +130,8 @@
       const activeTab = ref('');
       const previewUrl = ref('');
       const previewKey = ref('');
+      const coverFailed = ref(false);
+      const coverExpanded = ref(false);
 
       // 1. Collection review state
       const crRole = ref('main'); // 'main' | 'part' | 'collection'
@@ -108,10 +158,36 @@
       const crSection = computed(() => workspace.value?.sections?.collection_review || null);
       const sharedSection = computed(() => workspace.value?.sections?.shared_and_leftovers || null);
       const supSection = computed(() => workspace.value?.sections?.supplement || null);
+      const sortedCrCandidates = computed(() => sortCandidatesBySize(crSection.value?.candidates || []));
+      const largestCrPath = computed(() => largestMainKey(sortedCrCandidates.value, c => c.path));
+      const sortedSharedCandidates = computed(() => sortCandidatesBySize(sharedSection.value?.candidates || []));
+      const largestSharedKey = computed(() => largestMainKey(sortedSharedCandidates.value, candidateKey));
+      const coverSrc = computed(() => coverProxyUrl(workspace.value?.video?.cover_url, 'card'));
+      const coverFullSrc = computed(() => coverProxyUrl(workspace.value?.video?.cover_url, 'original'));
+      const queueList = computed(() => Array.isArray(props.queue) ? props.queue.filter(Boolean) : []);
+      const queueIndex = computed(() => queueList.value.indexOf(props.code));
+      const prevCode = computed(() => (queueIndex.value > 0 ? queueList.value[queueIndex.value - 1] : ''));
+      const nextCode = computed(() => (queueIndex.value >= 0 && queueIndex.value + 1 < queueList.value.length ? queueList.value[queueIndex.value + 1] : ''));
+      const afterCompleteNextCode = computed(() => nextQueueCode(queueList.value, props.code));
+
+      const goCode = (targetCode, completedCode = '') => {
+        if (!targetCode || saving.value) return;
+        emit('navigate', { code: targetCode, completedCode });
+      };
+
+      const maybeAutoAdvance = () => {
+        if (props.autoNext && afterCompleteNextCode.value) {
+          emit('navigate', { code: afterCompleteNextCode.value, completedCode: props.code });
+          return true;
+        }
+        return false;
+      };
 
       const resetSelections = () => {
         previewUrl.value = '';
         previewKey.value = '';
+        coverFailed.value = false;
+        coverExpanded.value = false;
         crSelectedPaths.value = [];
         sharedSelectedKeys.value = [];
         ignoreSelectedKeys.value = [];
@@ -246,7 +322,7 @@
           if (!res.ok) throw new Error(data.detail || '提交多视频审核失败');
           emit('notify', { message: data.message || '已进入串行发布队列', type: 'success' });
           emit('mutated', data);
-          emit('close');
+          if (!maybeAutoAdvance()) emit('close');
         } catch (e) {
           error.value = e.message || '提交失败';
         } finally {
@@ -302,6 +378,7 @@
           emit('notify', { message: data.message || '已排队发布', type: 'success' });
           emit('mutated', data);
           await load({ preserveTab: true });
+          if (activeTabs(workspace.value).length === 0) maybeAutoAdvance();
         } catch (e) {
           error.value = e.message || '确认归属失败';
         } finally {
@@ -381,6 +458,7 @@
           emit('mutated', data);
           ignoreSelectedKeys.value = [];
           await load({ preserveTab: true });
+          if (activeTabs(workspace.value).length === 0) maybeAutoAdvance();
         } catch (e) {
           error.value = e.message || '批量标记不要失败';
         } finally {
@@ -524,6 +602,7 @@
           supPubPlan.value = null;
           supPubConfirmed.value = false;
           await load({ preserveTab: true });
+          if (activeTabs(workspace.value).length === 0) maybeAutoAdvance();
         } catch (e) {
           error.value = e.message || '排队发布失败';
         } finally {
@@ -536,10 +615,13 @@
         emit('close');
       };
       const onKeydown = e => {
-        if (props.show && e.key === 'Escape' && !saving.value) {
-          e.preventDefault();
-          close();
+        if (!props.show || e.key !== 'Escape' || saving.value) return;
+        e.preventDefault();
+        if (coverExpanded.value) {
+          coverExpanded.value = false;
+          return;
         }
+        close();
       };
 
       watch(() => [props.show, props.code], ([open, code]) => {
@@ -552,7 +634,10 @@
 
       return {
         loading, refreshing, saving, error, notice, workspace, activeTab, tabs,
-        crSection, sharedSection, supSection, previewUrl, previewKey, togglePreview,
+        crSection, sharedSection, supSection, sortedCrCandidates, largestCrPath, sortedSharedCandidates, largestSharedKey,
+        coverSrc, coverFullSrc, coverFailed, coverExpanded,
+        queueList, queueIndex, prevCode, nextCode, goCode,
+        previewUrl, previewKey, togglePreview,
         crRole, crSelectedPaths, toggleCrPath, moveItem, crCanSubmit, submitCr,
         sharedMode, sharedSelectedKeys, sharedSelectedRows, toggleSharedCandidate, sharedCanConfirm, confirmShared,
         groupChoices, groupResults, pendingGroupDecisions, saveGroupDecisions,
@@ -567,18 +652,40 @@
 <div v-if="show" class="fixed inset-0 z-[108] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" @click.self="close">
   <section id="attribution-review-dialog" class="apple-grouped-card attribution-dialog" role="dialog" aria-modal="true" aria-labelledby="attribution-dialog-title">
     <header class="attribution-header">
-      <div class="min-w-0">
-        <h2 id="attribution-dialog-title">文件归属审核</h2>
-        <p v-if="workspace?.video" class="attribution-subtitle">
-          <span class="font-mono text-apple-red">{{ workspace.video.code }}</span> · {{ workspace.video.title }}
-          <span v-if="workspace.video.in_emby" class="attribution-badge">Emby 已收录</span>
-        </p>
+      <div class="attribution-header-main">
+        <button v-if="coverSrc && !coverFailed" type="button" class="attribution-cover-btn" @click="coverExpanded = true" aria-label="放大查看影片封面" title="点击放大封面">
+          <img :src="coverSrc" alt="" @error="coverFailed = true" loading="lazy">
+        </button>
+        <span v-else class="attribution-cover-placeholder" aria-hidden="true"><i class="ph ph-film-strip"></i></span>
+        <div class="min-w-0">
+          <div class="attribution-title-line">
+            <h2 id="attribution-dialog-title">文件归属审核</h2>
+            <span v-if="queueList.length > 1 && queueIndex >= 0" class="attribution-queue-pill">第 {{ queueIndex + 1 }} / {{ queueList.length }} 部</span>
+            <span v-if="workspace?.video?.in_emby" class="attribution-badge">Emby 已收录</span>
+          </div>
+          <p v-if="workspace?.video" class="attribution-subtitle">
+            <span class="font-mono text-apple-red">{{ workspace.video.code }}</span> · {{ workspace.video.title }}
+          </p>
+          <p v-if="workspace?.video && (workspace.video.actor_name || workspace.video.publish_time)" class="attribution-meta-line">
+            <span v-if="workspace.video.actor_name">{{ workspace.video.actor_name }}</span>
+            <span v-if="workspace.video.actor_name && workspace.video.publish_time"> · </span>
+            <span v-if="workspace.video.publish_time">发布 {{ workspace.video.publish_time.slice(0, 10) }}</span>
+          </p>
+        </div>
       </div>
       <div class="attribution-header-actions">
+        <template v-if="queueList.length > 1">
+          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !prevCode" aria-label="上一部待审核影片" title="上一部" @click="goCode(prevCode)"><i class="ph ph-caret-left" aria-hidden="true"></i></button>
+          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !nextCode" aria-label="下一部待审核影片" title="下一部" @click="goCode(nextCode)"><i class="ph ph-caret-right" aria-hidden="true"></i></button>
+        </template>
         <button type="button" class="cn-control intake-button" :disabled="loading || saving" @click="load({ preserveTab: true })">刷新状态</button>
         <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving" aria-label="关闭文件归属审核" @click="close"><i class="ph ph-x" aria-hidden="true"></i></button>
       </div>
     </header>
+    <div v-if="coverExpanded && coverFullSrc" class="attribution-cover-lightbox" role="dialog" aria-label="影片封面大图" @click="coverExpanded = false">
+      <img :src="coverFullSrc" alt="" @click.stop>
+      <button type="button" class="cn-control intake-button attribution-cover-close" @click="coverExpanded = false">关闭大图</button>
+    </div>
 
     <nav v-if="tabs.length > 1" class="attribution-tabs" role="tablist" aria-label="归属审核分区">
       <button v-for="t in tabs" :key="t.id" type="button" role="tab" :aria-selected="activeTab === t.id"
@@ -606,13 +713,17 @@
         </div>
         <p v-for="(w, i) in crSection.warnings" :key="i" class="attribution-alert" role="status">{{ w }}</p>
         <div v-if="crRole !== 'collection'" class="attribution-file-list">
-          <article v-for="c in crSection.candidates" :key="c.path" class="attribution-file-row">
+          <article v-for="c in sortedCrCandidates" :key="c.path" class="attribution-file-row" :class="{ 'attribution-file-largest': c.path === largestCrPath }">
             <label class="attribution-file-check">
               <input :type="crRole === 'main' ? 'radio' : 'checkbox'" name="cr-main"
                 :checked="crSelectedPaths.includes(c.path)" @change="toggleCrPath(c.path)">
               <span class="min-w-0">
-                <strong>{{ c.name }}</strong>
-                <small>{{ c.path }}<template v-if="c.size"> · {{ formatSize(c.size) }}</template><template v-if="c.source_label"> · {{ c.source_label }}</template></small>
+                <strong class="attribution-file-name">
+                  <span>{{ c.name }}</span>
+                  <span v-if="c.size" class="attribution-size-pill">{{ formatSize(c.size) }}</span>
+                  <span v-if="c.path === largestCrPath" class="attribution-main-badge">最大文件</span>
+                </strong>
+                <small>{{ c.path }}<template v-if="c.source_label"> · {{ c.source_label }}</template></small>
                 <small v-if="c.suggested_ignore" class="attribution-hint-warn">建议忽略：{{ c.suggested_reason }}</small>
               </span>
             </label>
@@ -675,15 +786,19 @@
         <p v-if="!sharedSection.candidates?.length" class="attribution-muted">暂无已记录的候选文件，可先点击上方「读取暂存文件」。</p>
 
         <!-- Mode A: Confirm for current film -->
-        <template v-if="sharedMode === 'current' && sharedSection.candidates?.length">
+        <template v-if="sharedMode === 'current' && sortedSharedCandidates.length">
           <div class="attribution-file-list">
-            <article v-for="row in sharedSection.candidates" :key="candidateKey(row)" class="attribution-file-row">
+            <article v-for="row in sortedSharedCandidates" :key="candidateKey(row)" class="attribution-file-row" :class="{ 'attribution-file-largest': candidateKey(row) === largestSharedKey }">
               <label class="attribution-file-check">
                 <input type="checkbox" :checked="sharedSelectedKeys.includes(candidateKey(row))"
                   :disabled="!row.eligible || saving" @change="toggleSharedCandidate(row)">
                 <span class="min-w-0">
-                  <strong>{{ row.name }}</strong>
-                  <small>来源 {{ row.source_code }}<template v-if="row.retained"> · 旧代保留</template> · {{ row.candidate_path }}<template v-if="row.size"> · {{ formatSize(row.size) }}</template></small>
+                  <strong class="attribution-file-name">
+                    <span>{{ row.name }}</span>
+                    <span v-if="row.size" class="attribution-size-pill">{{ formatSize(row.size) }}</span>
+                    <span v-if="candidateKey(row) === largestSharedKey" class="attribution-main-badge">最大文件</span>
+                  </strong>
+                  <small>来源 {{ row.source_code }}<template v-if="row.retained"> · 旧代保留</template> · {{ row.candidate_path }}</small>
                   <small v-if="row.assigned_code">已保存归属：{{ row.assigned_code }}</small>
                   <small v-if="row.blocked_reason" class="attribution-hint-warn">{{ row.blocked_reason }}</small>
                   <small v-else-if="row.suggested_ignore" class="attribution-hint-warn">建议忽略：{{ row.suggested_reason }}</small>
@@ -714,12 +829,16 @@
         </template>
 
         <!-- Mode B: Group assignment across related works -->
-        <template v-if="sharedMode === 'group' && sharedSection.candidates?.length">
+        <template v-if="sharedMode === 'group' && sortedSharedCandidates.length">
           <div class="attribution-file-list">
-            <article v-for="row in sharedSection.candidates" :key="candidateKey(row)" class="attribution-file-row attribution-file-col">
+            <article v-for="row in sortedSharedCandidates" :key="candidateKey(row)" class="attribution-file-row attribution-file-col" :class="{ 'attribution-file-largest': candidateKey(row) === largestSharedKey }">
               <div class="attribution-file-top">
                 <div class="min-w-0">
-                  <strong>{{ row.name }}</strong>
+                  <strong class="attribution-file-name">
+                    <span>{{ row.name }}</span>
+                    <span v-if="row.size" class="attribution-size-pill">{{ formatSize(row.size) }}</span>
+                    <span v-if="candidateKey(row) === largestSharedKey" class="attribution-main-badge">最大文件</span>
+                  </strong>
                   <small>来源 {{ row.source_code }} · {{ row.candidate_path }}</small>
                   <small v-if="row.assigned_code">当前归属：{{ row.assigned_code }}</small>
                 </div>
@@ -748,15 +867,18 @@
         </template>
 
         <!-- Mode C: Batch ignore (explicit user confirmation, never deletes CD2 files) -->
-        <template v-if="sharedMode === 'ignore' && sharedSection.candidates?.length">
+        <template v-if="sharedMode === 'ignore' && sortedSharedCandidates.length">
           <p class="attribution-muted">勾选确认不要的候选文件。标记后不再出现在待办提醒里，<strong>不会删除 CD2 网盘原文件</strong>。</p>
           <div class="attribution-file-list">
-            <article v-for="row in sharedSection.candidates" :key="candidateKey(row)" class="attribution-file-row">
+            <article v-for="row in sortedSharedCandidates" :key="candidateKey(row)" class="attribution-file-row">
               <label class="attribution-file-check">
                 <input type="checkbox" :checked="ignoreSelectedKeys.includes(candidateKey(row))" :disabled="saving" @change="toggleIgnoreKey(row)">
                 <span class="min-w-0">
-                  <strong>{{ row.name }}</strong>
-                  <small>来源 {{ row.source_code }} · {{ row.candidate_path }}<template v-if="row.size"> · {{ formatSize(row.size) }}</template></small>
+                  <strong class="attribution-file-name">
+                    <span>{{ row.name }}</span>
+                    <span v-if="row.size" class="attribution-size-pill">{{ formatSize(row.size) }}</span>
+                  </strong>
+                  <small>来源 {{ row.source_code }} · {{ row.candidate_path }}</small>
                   <small v-if="row.suggested_ignore" class="attribution-hint-warn">规则建议：{{ row.suggested_reason }}</small>
                 </span>
               </label>
@@ -900,7 +1022,13 @@
         <button v-if="sharedSection?.active" type="button" class="attribution-link-btn" @click="emit('fallback', 'shared')">经典共享/剩余窗口</button>
         <button v-if="supSection?.active" type="button" class="attribution-link-btn" @click="emit('fallback', 'publication')">经典补充发布窗口</button>
       </div>
-      <button type="button" class="cn-control intake-button" :disabled="saving" @click="close">关闭</button>
+      <div class="attribution-footer-right">
+        <label v-if="queueList.length > 1" class="attribution-autonext">
+          <input type="checkbox" :checked="autoNext" @change="emit('update:autoNext', $event.target.checked)">
+          <span>审完自动切下一部</span>
+        </label>
+        <button type="button" class="cn-control intake-button" :disabled="saving" @click="close">关闭</button>
+      </div>
     </footer>
   </section>
 </div>`

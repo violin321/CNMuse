@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {eligible, queryKey, filterMenuPlacement, resolvePrimaryAction} = require('../app/static/workbench.js');
+const {eligible, queryKey, filterMenuPlacement, resolvePrimaryAction, rowQuickAction} = require('../app/static/workbench.js');
 const js = fs.readFileSync('app/static/workbench.js','utf8');
 const vueContext = {console:{...console,warn(){}}};
 vm.runInNewContext(fs.readFileSync('app/static/vue.global.prod.js','utf8'),vueContext);
@@ -388,5 +388,21 @@ test('sidebar folds sub-stages on overview and reveals them when selecting a gro
  h.ui.choose('attention');
  assert.equal(h.ui.showSubStages.value,true);
  assert.deepEqual(h.ui.visibleSubStages.value.map(s=>s.id),['review']);
+ h.cleanup();
+});
+
+test('workbench row quick action provides one-click entry and forwards attribution queue codes',async()=>{
+ assert.deepEqual(rowQuickAction(film('a',{stage:'review'})),{action:'attribution',kind:'act',label:'审核归属'});
+ assert.deepEqual(rowQuickAction(film('b',{stage:'source_change',source_change_pending_count:1})),{action:'resources',kind:'act',label:'核对来源'});
+ assert.deepEqual(rowQuickAction(film('c',{stage:'no_magnet',has_magnet:0})),{action:'magnet',kind:'act',label:'补链接'});
+ assert.equal(rowQuickAction(film('d',{stage:'shared',group_review_available:true})),null);
+ assert.equal(rowQuickAction(film('e',{stage:'complete',in_emby:1})),null);
+ const h=harness();
+ const a=film('A-1',{stage:'review'}), b=film('B-2',{stage:'leftovers',leftover_candidate_count:2}), c=film('C-3',{stage:'complete',in_emby:1});
+ h.requests[0].resolve(response(listing(a,b,c)));await flush();
+ const calls=[];
+ h.props.action=(action,video,meta)=>{calls.push({action,code:video.code,queue:meta?.queueCodes});};
+ await h.ui.runRowAction(a);
+ assert.deepEqual(calls,[{action:'attribution',code:'A-1',queue:['A-1','B-2']}]);
  h.cleanup();
 });
