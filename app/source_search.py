@@ -29,7 +29,7 @@ _IMG_ATTR_RE = re.compile(
 _THUMB_DIM_RE = re.compile(r"-\d{2,4}x\d{2,4}\.(?:webp|jpe?g|png)(?:\?.*)?$", re.IGNORECASE)
 
 
-def _extract_cover_from_wp_post(post: Dict[str, Any]) -> str:
+def _extract_cover_from_wp_post(post: Dict[str, Any], *, prefer_host_suffix: str = "") -> str:
     """Extract the best full-resolution cover URL from a WordPress REST post object."""
     if not isinstance(post, dict):
         return ""
@@ -54,11 +54,17 @@ def _extract_cover_from_wp_post(post: Dict[str, Any]) -> str:
     matches = _IMG_ATTR_RE.findall(str(rendered))
     if not matches:
         return ""
-    for candidate in matches:
-        cleaned = html_lib.unescape(candidate).strip()
-        if cleaned and not _THUMB_DIM_RE.search(cleaned):
-            return cleaned
-    return html_lib.unescape(matches[0]).strip()
+    cleaned_list = [html_lib.unescape(c).strip() for c in matches if c and html_lib.unescape(c).strip()]
+    if not cleaned_list:
+        return ""
+    full_size = [u for u in cleaned_list if not _THUMB_DIM_RE.search(u)] or cleaned_list
+    suffix = prefer_host_suffix.lower().lstrip(".")
+    if suffix:
+        for u in full_size:
+            host = (urlsplit(u).hostname or "").lower()
+            if host == suffix or host.endswith("." + suffix):
+                return u
+    return full_size[0]
 
 
 def _fetch_remote_actor_recent_works(
@@ -69,15 +75,17 @@ def _fetch_remote_actor_recent_works(
     *,
     limit: int = 3,
 ) -> List[Dict[str, Any]]:
-    """Fetch up to `limit` latest posts for a WP tag to provide cover + representative titles."""
+    """Fetch latest posts for a WP tag directly from source REST API (immune to local DB pollution)."""
+    base_host = (urlsplit(base_url).hostname or "").lower()
+    prefer_suffix = ".".join(base_host.split(".")[-2:]) if "." in base_host else base_host
     try:
         payload = _wp_get_json(
             scraper,
             f"{base_url}/wp-json/wp/v2/posts",
             {
                 "tags": str(wp_tag_id),
-                "per_page": max(1, min(int(limit), 5)),
-                "_fields": "id,slug,title,link,date,content",
+                "per_page": max(3, min(int(limit) + 2, 6)),
+                "_fields": "id,slug,title,link,date,tags,content",
             },
             timeout=8,
         )
@@ -99,16 +107,16 @@ def _fetch_remote_actor_recent_works(
         raw_title = post.get("title")
         title_rendered = raw_title.get("rendered") if isinstance(raw_title, dict) else raw_title
         clean_title = html_lib.unescape(re.sub(r"<[^>]+>", "", str(title_rendered or ""))).strip()
+        tag_ids = [t for t in (post.get("tags") or []) if isinstance(t, int)]
         works.append({
             "code": ident["code"],
             "title": clean_title or ident["code"],
             "publish_time": str(post.get("date") or "")[:10],
             "detail_url": ident["url"],
-            "cover_url": _extract_cover_from_wp_post(post),
+            "cover_url": _extract_cover_from_wp_post(post, prefer_host_suffix=prefer_suffix),
+            "tag_count": len(tag_ids) if tag_ids else 1,
         })
-        if len(works) >= limit:
-            break
-    return works
+    return works[:limit]
 
 
 class SourceSearchUpstreamError(RuntimeError):
@@ -254,13 +262,22 @@ def search_source_actors(q: str, *, limit: int = 20, preview_limit: int = 3) -> 
         if matched_root_ids:
             slots = ",".join("?" for _ in matched_root_ids)
             for row in conn.execute(
-                f"""SELECT DISTINCT COALESCE(a.canonical_actor_id, a.id) AS root_id,
-                           v.code, v.title, v.publish_time, v.detail_url, v.cover_url
+                f"""WITH v_counts AS (
+                        SELECT video_id, COUNT(DISTINCT actor_id) AS actor_cnt
+                        FROM video_actors
+                        GROUP BY video_id
+                    )
+                    SELECT DISTINCT COALESCE(a.canonical_actor_id, a.id) AS root_id,
+                           v.code, v.title, v.publish_time, v.detail_url, v.cover_url,
+                           CASE WHEN LOWER(COALESCE(v.actor_name, '')) = LOWER(a.name) THEN 0 ELSE 1 END AS primary_rank,
+                           COALESCE(vc.actor_cnt, 1) AS actor_cnt
                     FROM actors a
                     JOIN video_actors va ON va.actor_id = a.id
                     JOIN videos v ON v.id = va.video_id
+                    LEFT JOIN v_counts vc ON vc.video_id = v.id
                     WHERE COALESCE(a.canonical_actor_id, a.id) IN ({slots})
-                    ORDER BY COALESCE(v.publish_time, '') DESC, v.id DESC""",
+                      AND (COALESCE(vc.actor_cnt, 1) <= 3 OR LOWER(COALESCE(v.actor_name, '')) = LOWER(a.name))
+                    ORDER BY primary_rank ASC, actor_cnt ASC, COALESCE(v.publish_time, '') DESC, v.id DESC""",
                 list(matched_root_ids),
             ).fetchall():
                 rid = int(row["root_id"])
@@ -278,13 +295,10 @@ def search_source_actors(q: str, *, limit: int = 20, preview_limit: int = 3) -> 
             local_cnt, emby_cnt = counts_by_actor.get(root["id"], (0, 0)) if root else (0, 0)
             recent_works = list(local_recent_by_root.get(root["id"], [])) if root else []
             cover_url = ""
-            if root and root.get("cover_url"):
-                cover_url = str(root.get("cover_url") or "").strip()
-            if not cover_url:
-                for w in recent_works:
-                    if w.get("cover_url"):
-                        cover_url = w["cover_url"]
-                        break
+            for w in recent_works:
+                if w.get("cover_url"):
+                    cover_url = w["cover_url"]
+                    break
             items.append({
                 **base_item,
                 "exists_locally": root is not None,
@@ -298,7 +312,9 @@ def search_source_actors(q: str, *, limit: int = 20, preview_limit: int = 3) -> 
                 "recent_works": recent_works,
             })
 
-    # Enrich top `preview_limit` candidates lacking cover or recent works directly from WP REST
+    # For top `preview_limit` live search hits, always prefer authoritative remote WP posts
+    # for that exact tag (preferring solo-tag works for the cover) so legacy local video_actors
+    # pollution can never show another actor's cover or works.
     fetched = 0
     for item in items:
         if fetched >= preview_limit:
@@ -306,18 +322,17 @@ def search_source_actors(q: str, *, limit: int = 20, preview_limit: int = 3) -> 
         wp_id = item.get("wordpress_tag_id")
         if not wp_id or item.get("video_count", 0) <= 0:
             continue
-        if item.get("cover_url") and item.get("recent_works"):
-            continue
         fetched += 1
         remote_works = _fetch_remote_actor_recent_works(scraper, base_url, aliases, wp_id, limit=3)
         if remote_works:
-            if not item["recent_works"]:
-                item["recent_works"] = remote_works
-            if not item["cover_url"]:
-                for w in remote_works:
-                    if w.get("cover_url"):
-                        item["cover_url"] = w["cover_url"]
-                        break
+            solo_cover = next((w["cover_url"] for w in remote_works if w.get("cover_url") and w.get("tag_count", 1) <= 1), "")
+            any_cover = next((w["cover_url"] for w in remote_works if w.get("cover_url")), "")
+            item["recent_works"] = [
+                {k: v for k, v in w.items() if k != "tag_count"}
+                for w in remote_works
+            ]
+            if solo_cover or any_cover:
+                item["cover_url"] = solo_cover or any_cover
 
     return {"success": True, "query": keyword, "items": items, "total": len(items)}
 
@@ -564,6 +579,8 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
             ]
             codes_to_lookup.add(ident["code"])
             urls_to_lookup.add(ident["url"])
+            base_host = (urlsplit(base_url).hostname or "").lower()
+            prefer_suffix = ".".join(base_host.split(".")[-2:]) if "." in base_host else base_host
             parsed_candidates.append({
                 "code": ident["code"],
                 "title": clean_title or ident["code"],
@@ -571,7 +588,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
                 "publish_time": pub_date,
                 "actors": actors,
                 "exact_code_match": exact,
-                "remote_cover_url": _extract_cover_from_wp_post(post),
+                "remote_cover_url": _extract_cover_from_wp_post(post, prefer_host_suffix=prefer_suffix),
             })
 
         local_by_code: Dict[str, Dict[str, Any]] = {}

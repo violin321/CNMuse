@@ -278,6 +278,62 @@ class SourceSearchCoreTests(unittest.TestCase):
         self.assertEqual(a_res["items"][0]["recent_works"][0]["code"], "tx901")
         self.assertEqual(v_res["items"][0]["cover_url"], "https://img.madouqu.com/wp-content/uploads/2026/12/full-cover.webp")
 
+    def test_actor_search_ignores_polluted_multi_actor_local_video_and_prefers_remote_solo_cover(self):
+        from app.source_search import _extract_cover_from_wp_post, search_source_actors
+
+        # Prefer primary domain img.madouqu.com over legacy mirror md.hm1225.cyou
+        mirror_html = (
+            '<img src="https://md.hm1225.cyou/wp-content/uploads/2026/02/a.webp" />'
+            '<img src="https://img.madouqu.com/wp-content/uploads/2026/02/a.webp" />'
+        )
+        self.assertEqual(
+            _extract_cover_from_wp_post({"content": {"rendered": mirror_html}}, prefer_host_suffix="madouqu.com"),
+            "https://img.madouqu.com/wp-content/uploads/2026/02/a.webp",
+        )
+
+        # Seed a polluted local video belonging to 米菲兔 but linked to 5 actors including 小悠yo
+        with db.get_db() as conn:
+            vid_id = conn.execute(
+                "INSERT INTO videos (code, title, actor_name, detail_url, cover_url, publish_time) VALUES ('tx2116', '别人的片', '米菲兔', 'https://madouqu.com/video/tx2116/', 'https://img.madouqu.com/wrong.webp', '2025-03-29')"
+            ).lastrowid
+            for idx, name in enumerate(["米菲兔", "演员B", "演员C", "演员D", "小悠yo"]):
+                aid = conn.execute(
+                    "INSERT INTO actors (name, tag_url, wordpress_tag_id) VALUES (?, ?, ?)",
+                    (name, f"https://madouqu.com/video/tag/a{idx}/", 2271 if name == "小悠yo" else 3000 + idx),
+                ).lastrowid
+                conn.execute("INSERT INTO video_actors (video_id, actor_id) VALUES (?, ?)", (vid_id, aid))
+            conn.commit()
+
+        def fake_get(url, params=None, headers=None, proxies=None, timeout=None):
+            p = params or {}
+            resp = Mock(status_code=200)
+            resp.raise_for_status = Mock()
+            if url.endswith("/wp-json/wp/v2/tags") and "search" in p:
+                resp.json.return_value = [
+                    {"id": 2271, "name": "小悠yo", "slug": "xiaoyou-yo", "count": 13, "link": "https://madouqu.com/video/tag/a4/"}
+                ]
+            elif url.endswith("/wp-json/wp/v2/posts") and p.get("tags") == "2271":
+                resp.json.return_value = [
+                    {
+                        "id": 6153,
+                        "slug": "tx6153",
+                        "title": {"rendered": "小悠本人新作"},
+                        "link": "https://madouqu.com/video/tx6153/",
+                        "date": "2026-11-18T10:00:00",
+                        "tags": [2271],
+                        "content": {"rendered": '<img src="https://img.madouqu.com/real-xiaoyou.webp" />'},
+                    }
+                ]
+            else:
+                resp.json.return_value = []
+            return resp
+
+        with patch("requests.Session.get", side_effect=fake_get):
+            res = search_source_actors("小悠", limit=5)
+
+        self.assertEqual(res["items"][0]["cover_url"], "https://img.madouqu.com/real-xiaoyou.webp")
+        self.assertEqual(res["items"][0]["recent_works"][0]["code"], "tx6153")
+
 
 class SourceSearchApiTests(unittest.TestCase):
     def setUp(self):
