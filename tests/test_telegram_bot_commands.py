@@ -193,6 +193,72 @@ class TelegramBotCommandsTests(unittest.TestCase):
         self.assertEqual(cb_res["handled"], "callback_vid")
         import_vid.assert_called_once_with("https://madouqu.com/video/tx4165/", auto_push=True)
 
+    def test_private_chat_direct_name_searches_actors_then_falls_back_to_videos(self):
+        from app.telegram_bot import TelegramBotService, parse_bot_command
+
+        self.assertEqual(parse_bot_command("玩偶姐姐", is_private=True), {"action": "smart", "query": "玩偶姐姐"})
+        self.assertIsNone(parse_bot_command("玩偶姐姐", is_private=False))
+
+        svc = TelegramBotService()
+        sent = []
+        # Case 1: private DM direct actor name matches actor -> actor subscribe card
+        with patch.object(svc, "_api_post", side_effect=lambda method, payload: sent.append((method, payload)) or {"ok": True}), \
+             patch("app.source_search.search_source_actors", return_value={
+                 "success": True, "query": "玩偶姐姐", "total": 1,
+                 "items": [{
+                     "wordpress_tag_id": 12, "name": "玩偶姐姐", "tag_slug": "doll",
+                     "tag_url": "https://madouqu.com/video/tag/doll/", "video_count": 50,
+                     "exists_locally": False, "is_subscribed": False,
+                 }],
+             }) as search_actors, \
+             patch("app.source_search.search_source_videos") as search_videos:
+            res = svc.handle_update({"message": {"chat": {"id": 10001, "type": "private"}, "text": "玩偶姐姐"}})
+
+        self.assertEqual(res["handled"], "smart")
+        search_actors.assert_called_once_with("玩偶姐姐", limit=5)
+        search_videos.assert_not_called()
+        self.assertIn("原站演员搜索", sent[0][1]["text"])
+        cb_30 = next(
+            btn["callback_data"]
+            for row in sent[0][1]["reply_markup"]["inline_keyboard"]
+            for btn in row
+            if btn.get("callback_data", "").endswith(":30_days")
+        )
+
+        # Clicking 30_days sets start_date="30_days" and backfill_history=True
+        with patch.object(svc, "_api_post", return_value={"ok": True}), \
+             patch("app.source_search.import_and_subscribe_actor", return_value={
+                 "success": True, "name": "玩偶姐姐", "is_subscribed": 1,
+                 "subscription_start_date": "2026-11-06", "job_id": 77, "backfill_job_id": 78,
+             }) as import_sub:
+            svc.handle_update({
+                "callback_query": {"id": "cb30", "data": cb_30, "message": {"chat": {"id": 10001, "type": "private"}}}
+            })
+        self.assertEqual(import_sub.call_args.kwargs["start_date"], "30_days")
+        self.assertTrue(import_sub.call_args.kwargs["backfill_history"])
+
+        # Case 2: private DM non-actor keyword falls back to video search
+        sent.clear()
+        with patch.object(svc, "_api_post", side_effect=lambda method, payload: sent.append((method, payload)) or {"ok": True}), \
+             patch("app.source_search.search_source_actors", return_value={"success": True, "query": "丝袜", "total": 0, "items": []}), \
+             patch("app.source_search.search_source_videos", return_value={
+                 "success": True, "query": "丝袜", "total": 1,
+                 "items": [{
+                     "code": "tx9001", "title": "丝袜测试", "detail_url": "https://madouqu.com/video/tx9001/",
+                     "publish_time": "2026-12-06", "actors": ["NANA"], "exact_code_match": False,
+                     "in_local": False, "in_emby": False,
+                 }],
+             }):
+            res2 = svc.handle_update({"message": {"chat": {"id": 10001, "type": "private"}, "text": "丝袜"}})
+        self.assertEqual(res2["handled"], "smart")
+        self.assertIn("原站影视搜索", sent[0][1]["text"])
+
+        # Case 3: group chat plain text must still be ignored
+        with patch.object(svc, "_api_post") as api_post:
+            res3 = svc.handle_update({"message": {"chat": {"id": -10020002, "type": "supergroup"}, "text": "随便聊一句"}})
+        self.assertEqual(res3["ignored"], "unrecognized")
+        api_post.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,8 +45,8 @@ def allowed_chat_ids(settings: Optional[Mapping[str, Any]] = None) -> set[str]:
     return allowed
 
 
-def parse_bot_command(text: str) -> Optional[Dict[str, str]]:
-    """Parse supported slash commands, Chinese shortcuts, or direct movie codes."""
+def parse_bot_command(text: str, *, is_private: bool = False) -> Optional[Dict[str, str]]:
+    """Parse supported slash commands, Chinese shortcuts, direct codes, or private-chat queries."""
     raw = str(text or "").strip()
     if not raw or len(raw) > 200:
         return None
@@ -80,6 +80,16 @@ def parse_bot_command(text: str) -> Optional[Dict[str, str]]:
 
     if _DIRECT_CODE_RE.fullmatch(raw):
         return {"action": "search", "query": raw}
+
+    if (
+        is_private
+        and len(raw) <= 40
+        and "\n" not in raw
+        and not raw.startswith("/")
+        and "http://" not in raw.lower()
+        and "https://" not in raw.lower()
+    ):
+        return {"action": "smart", "query": raw}
     return None
 
 
@@ -196,11 +206,13 @@ class TelegramBotService:
         msg = update.get("message")
         if not isinstance(msg, dict):
             return {"ignored": "non_message"}
-        chat_id = str((msg.get("chat") or {}).get("id") or "").strip()
+        chat_obj = msg.get("chat") or {}
+        chat_id = str(chat_obj.get("id") or "").strip()
         if not chat_id or chat_id not in allowed:
             return {"ignored": "unauthorized"}
 
-        cmd = parse_bot_command(str(msg.get("text") or ""))
+        is_private = str(chat_obj.get("type") or "").strip().lower() == "private"
+        cmd = parse_bot_command(str(msg.get("text") or ""), is_private=is_private)
         if not cmd:
             return {"ignored": "unrecognized"}
 
@@ -218,12 +230,16 @@ class TelegramBotService:
         if action == "search":
             self._handle_video_search(chat_id, query)
             return {"handled": "search"}
+        if action == "smart":
+            self._handle_smart_search(chat_id, query)
+            return {"handled": "smart"}
         return {"ignored": "unknown"}
 
     def _send_help(self, chat_id: str) -> None:
         text = (
             "<b>🤖 CNMuse Telegram 指令指南</b>\n\n"
-            "• <code>/sub 演员名</code> 或 <code>订阅 演员名</code>：搜索原站演员并点按钮关注订阅\n"
+            "• <b>私聊直接发演员名/关键词</b>（如 <code>NANA</code>）：优先搜原站演员并弹出关注按钮，未命中演员则自动改搜影片\n"
+            "• <code>/sub 演员名</code> 或 <code>订阅 演员名</code>：指定搜索原站演员并点按钮关注订阅\n"
             "• <code>/search 番号或片名</code> 或直接发番号（如 <code>TX-4165</code>）：搜原站影片并一键采集/转存 CD2\n"
             "• <code>/status</code>：查看当前订阅艺人数、Emby 入库与待处理概览\n\n"
             "<i>复杂合集拆分或元数据冲突仍请点击卡片按钮在工作台处理。</i>"
@@ -251,20 +267,7 @@ class TelegramBotService:
         )
         self._send_html(chat_id, text, reply_markup=markup)
 
-    def _handle_sub_search(self, chat_id: str, query: str) -> None:
-        if not query:
-            self._send_html(chat_id, "请在指令后填写演员名称，例如：<code>/sub NANA</code>")
-            return
-        try:
-            res = source_search.search_source_actors(query, limit=5)
-        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
-            self._send_html(chat_id, f"⚠️ 搜索演员失败：{html_lib.escape(str(exc))}")
-            return
-        items = res.get("items") or []
-        if not items:
-            self._send_html(chat_id, f"未在原站找到与「<b>{html_lib.escape(query)}</b>」匹配的演员标签。")
-            return
-
+    def _send_actor_results(self, chat_id: str, query: str, items: List[Dict[str, Any]]) -> None:
         lines = [f"<b>🔎 原站演员搜索：{html_lib.escape(query)}</b>\n"]
         keyboard: List[List[Dict[str, Any]]] = []
         for idx, item in enumerate(items, 1):
@@ -293,20 +296,7 @@ class TelegramBotService:
         markup = {"inline_keyboard": keyboard} if keyboard else None
         self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
 
-    def _handle_video_search(self, chat_id: str, query: str) -> None:
-        if not query:
-            self._send_html(chat_id, "请在指令后填写番号或片名，例如：<code>/search TX-4165</code>")
-            return
-        try:
-            res = source_search.search_source_videos(query, limit=5)
-        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
-            self._send_html(chat_id, f"⚠️ 搜索影视失败：{html_lib.escape(str(exc))}")
-            return
-        items = res.get("items") or []
-        if not items:
-            self._send_html(chat_id, f"未在原站找到与「<b>{html_lib.escape(query)}</b>」匹配的影片。")
-            return
-
+    def _send_video_results(self, chat_id: str, query: str, items: List[Dict[str, Any]]) -> None:
         public_url = str(get_setting("cnmuse_public_url", "") or "").strip().rstrip("/")
         lines = [f"<b>🎬 原站影视搜索：{html_lib.escape(query)}</b>\n"]
         keyboard: List[List[Dict[str, Any]]] = []
@@ -333,6 +323,57 @@ class TelegramBotService:
                 keyboard.append(row_btns)
         markup = {"inline_keyboard": keyboard} if keyboard else None
         self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
+
+    def _handle_smart_search(self, chat_id: str, query: str) -> None:
+        try:
+            actor_res = source_search.search_source_actors(query, limit=5)
+        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
+            self._send_html(chat_id, f"⚠️ 搜索失败：{html_lib.escape(str(exc))}")
+            return
+        actor_items = actor_res.get("items") or []
+        if actor_items:
+            self._send_actor_results(chat_id, query, actor_items)
+            return
+        try:
+            video_res = source_search.search_source_videos(query, limit=5)
+        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
+            self._send_html(chat_id, f"⚠️ 搜索影视失败：{html_lib.escape(str(exc))}")
+            return
+        video_items = video_res.get("items") or []
+        if video_items:
+            self._send_video_results(chat_id, query, video_items)
+            return
+        self._send_html(chat_id, f"未在原站找到与「<b>{html_lib.escape(query)}</b>」匹配的演员或影片。")
+
+    def _handle_sub_search(self, chat_id: str, query: str) -> None:
+        if not query:
+            self._send_html(chat_id, "请在指令后填写演员名称，例如：<code>/sub NANA</code>")
+            return
+        try:
+            res = source_search.search_source_actors(query, limit=5)
+        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
+            self._send_html(chat_id, f"⚠️ 搜索演员失败：{html_lib.escape(str(exc))}")
+            return
+        items = res.get("items") or []
+        if not items:
+            self._send_html(chat_id, f"未在原站找到与「<b>{html_lib.escape(query)}</b>」匹配的演员标签。")
+            return
+        self._send_actor_results(chat_id, query, items)
+
+    def _handle_video_search(self, chat_id: str, query: str) -> None:
+        if not query:
+            self._send_html(chat_id, "请在指令后填写番号或片名，例如：<code>/search TX-4165</code>")
+            return
+        try:
+            res = source_search.search_source_videos(query, limit=5)
+        except (ValueError, source_search.SourceSearchUpstreamError) as exc:
+            self._send_html(chat_id, f"⚠️ 搜索影视失败：{html_lib.escape(str(exc))}")
+            return
+        items = res.get("items") or []
+        if not items:
+            self._send_html(chat_id, f"未在原站找到与「<b>{html_lib.escape(query)}</b>」匹配的影片。")
+            return
+        self._send_video_results(chat_id, query, items)
 
     def _handle_callback_query(self, cb: Dict[str, Any], allowed: set[str]) -> Dict[str, Any]:
         cb_id = str(cb.get("id") or "")
@@ -367,7 +408,7 @@ class TelegramBotService:
                     video_count=stored.get("video_count") or 0,
                     subscribe=(mode != "import"),
                     start_date="today" if mode == "import" else mode,
-                    backfill_history=(mode == "all"),
+                    backfill_history=(mode in {"30_days", "all"}),
                 )
                 label = {"today": "今日起", "30_days": "近 30 天", "all": "全部历史补录", "import": "仅收录"}.get(mode, mode)
                 self._send_html(

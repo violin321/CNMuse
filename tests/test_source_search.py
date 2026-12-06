@@ -216,6 +216,12 @@ class SourceSearchCoreTests(unittest.TestCase):
         self.assertFalse(coll_res["pushed"])
         self.assertTrue(coll_res["push_skipped_reason"])
 
+    def test_start_date_aliases_support_30d_and_30_days(self):
+        from app.source_search import _normalize_start_date
+
+        self.assertEqual(_normalize_start_date("30d"), _normalize_start_date("30_days"))
+        self.assertEqual(_normalize_start_date("90d"), _normalize_start_date("90_days"))
+
 
 class SourceSearchApiTests(unittest.TestCase):
     def setUp(self):

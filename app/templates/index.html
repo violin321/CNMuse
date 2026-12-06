@@ -651,7 +651,7 @@
                   <button type="button" :disabled="!!sourceActorSearch.busyKey" @click="importSourceActor(item, { subscribe: true, start_date: 'today', backfill_history: false })" class="px-2.5 py-1 rounded-lg bg-amber-500/15 text-apple-amber hover:bg-amber-500/25 text-[11px] font-semibold disabled:opacity-40">
                     {{ sourceActorSearch.busyKey === item.tag_url ? '处理中…' : '关注(今日起)' }}
                   </button>
-                  <button type="button" :disabled="!!sourceActorSearch.busyKey" @click="importSourceActor(item, { subscribe: true, start_date: '30d', backfill_history: true })" class="px-2 py-1 rounded-lg apple-field text-[11px] font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40" title="关注并回溯近 30 天作品">近30天</button>
+                  <button type="button" :disabled="!!sourceActorSearch.busyKey" @click="importSourceActor(item, { subscribe: true, start_date: '30_days', backfill_history: true })" class="px-2 py-1 rounded-lg apple-field text-[11px] font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40" title="关注并回溯近 30 天作品">近30天</button>
                   <button v-if="!item.exists_locally" type="button" :disabled="!!sourceActorSearch.busyKey" @click="importSourceActor(item, { subscribe: false })" class="px-2 py-1 rounded-lg apple-field text-[11px] apple-subtext disabled:opacity-40">仅收录</button>
                 </template>
               </div>
@@ -2593,7 +2593,7 @@
                         <div class="flex items-center justify-between gap-2">
                           <div>
                             <div class="text-[11.5px] font-medium text-slate-900 dark:text-white">Telegram 发消息交互（长轮询）</div>
-                            <div class="text-[10px] apple-subtext">开启后可直接给 Bot 发 <code class="font-mono">/sub 艺人</code>、<code class="font-mono">/search 关键词</code>、直接发番号（如 <code class="font-mono">TX-4165</code>）或 <code class="font-mono">/status</code>；无需公网 Webhook</div>
+                            <div class="text-[10px] apple-subtext">开启后私聊可直接发演员名、片名或番号（如 <code class="font-mono">NANA</code>、<code class="font-mono">TX-4165</code>），也支持 <code class="font-mono">/sub</code>、<code class="font-mono">/search</code>、<code class="font-mono">/status</code>；无需公网 Webhook</div>
                           </div>
                           <label class="apple-switch flex-shrink-0 ml-2">
                             <input aria-label="启用 Telegram Bot 交互指令" type="checkbox" v-model="settings.telegram_bot_commands_enabled" true-value="true" false-value="false">

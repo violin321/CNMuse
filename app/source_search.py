@@ -173,9 +173,9 @@ def _normalize_start_date(raw_date: Optional[str]) -> str:
     raw = str(raw_date or "today").strip()
     if raw == "today":
         return datetime.now().strftime("%Y-%m-%d")
-    if raw == "30_days":
+    if raw in {"30_days", "30d"}:
         return (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
-    if raw == "90_days":
+    if raw in {"90_days", "90d"}:
         return (datetime.now() - timedelta(days=90)).strftime("%Y-%m-%d")
     if raw == "all":
         return "all"
