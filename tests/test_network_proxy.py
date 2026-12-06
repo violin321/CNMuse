@@ -169,6 +169,9 @@ class ProxySafetyTests(ProxyFixture):
             self.assertEqual(session.trust_env, not direct)
             self.assertEqual(get.call_args.kwargs["proxies"], {} if direct else {"http": "http://proxy.test:7890", "https": "http://proxy.test:7890"})
             self.assertEqual(get.call_args.args[0], "https://madouqu.com/tags/")
+            headers = get.call_args.kwargs["headers"]
+            self.assertIn("text/html", headers.get("Accept", ""))
+            self.assertIn("zh-CN", headers.get("Accept-Language", ""))
 
     def test_connection_probe_returns_bounded_safe_failure(self):
         from app.network_proxy import test_source_connection

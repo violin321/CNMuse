@@ -52,7 +52,14 @@ def test_source_connection(base_url: str, proxy: str, *, direct: bool = False) -
                 session.trust_env = False
             with session.get(
                 base_url.rstrip("/") + "/tags/",
-                headers={"User-Agent": get_setting("user_agent", "CNMuse")},
+                headers={
+                    "User-Agent": get_setting(
+                        "user_agent",
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    ),
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                },
                 proxies={} if direct else proxy_map(proxy),
                 timeout=(5, 10), stream=True,
             ) as response:
