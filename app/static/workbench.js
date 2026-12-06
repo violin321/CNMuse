@@ -341,7 +341,7 @@
   <section class="apple-grouped-card cn-panel intake-overview" aria-label="入库概况">
   <header class="intake-heading">
     <div><h2>入库概况</h2><p>集中处理转存、资源审核、正式发布与入库异常。</p></div>
-    <div class="intake-heading-actions"><button class="cn-control intake-button" @click="emit('history')"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> 转存记录</button><button class="cn-control intake-button intake-icon-button" @click="refresh" :disabled="loading" aria-label="刷新工作台"><i class="ph ph-arrow-clockwise" :class="{'animate-spin':loading}" aria-hidden="true"></i></button></div>
+    <div class="intake-heading-actions"><button type="button" class="cn-control intake-button" @click="action?.('help', { topic: 'quickstart' })"><i class="ph ph-book-open-text" aria-hidden="true"></i> 使用指南</button><button class="cn-control intake-button" @click="emit('history')"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> 转存记录</button><button class="cn-control intake-button intake-icon-button" @click="refresh" :disabled="loading" aria-label="刷新工作台"><i class="ph ph-arrow-clockwise" :class="{'animate-spin':loading}" aria-hidden="true"></i></button></div>
   </header>
   <details class="intake-maintenance"><summary>维护操作<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div><button class="cn-control intake-button" @click="action?.('organize-all',{})">全量核查落盘与整理</button><button v-if="filter.actor" class="cn-control intake-button" @click="action?.('clean-actor',{actor:filter.actor})">清理此艺人未转存记录</button></div><p>操作前会再次确认；清理仅作用于本地记录，已有转存保护仍生效。</p></details>
   <div class="intake-summary" aria-label="当前搜索范围统计">
@@ -445,7 +445,13 @@
           <img :src="coverUrl(v.cover_url, 'card')" alt="" loading="lazy" @error="markCoverFailed(v.cover_url)">
         </div>
         <h4 class="intake-detail-title">{{v.title}}</h4>
-        <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
+        <div class="intake-diagnosis" :class="v.group">
+          <div class="intake-diagnosis-head">
+            <span class="intake-status" :class="v.group">{{v.label}}</span>
+            <button v-if="['metadata_conflict','ngi_uncertain','transfer_uncertain','mdc_failed','manual_review'].includes(v.stage)" type="button" class="intake-help-inline" @click="action?.('help', { topic: 'conflicts' })"><i class="ph ph-question" aria-hidden="true"></i>如何处理？</button>
+          </div>
+          <p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p>
+        </div>
         <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" :suppress-action="Boolean(primaryAction)" @action="act"></issue-inspector>
         <section v-if="detail.covered_by_candidates?.length && !v.in_emby && v.mdc_status!=='duplicate_covered'" class="intake-duplicate-card" aria-label="同磁链已收录提示">
           <div class="intake-duplicate-head"><i class="ph ph-copy-simple" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>

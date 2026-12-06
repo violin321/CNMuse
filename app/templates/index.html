@@ -58,6 +58,10 @@
 
         <!-- Right Apple Action Buttons -->
         <div class="flex items-center space-x-2 relative flex-shrink-0 header-actions" ref="themeMenuRef">
+          <button type="button" @click="openHelpWiki()" class="w-8 h-8 rounded-full apple-interactive-btn header-icon-button flex items-center justify-center text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition"
+            aria-label="打开 CNMuse 使用指南" :aria-expanded="helpWiki.show" aria-controls="help-wiki-dialog" title="使用指南（含动图演示）">
+            <i class="ph ph-question text-base" aria-hidden="true"></i>
+          </button>
           <button type="button" @click="openNotifications" class="resource-notice-trigger apple-interactive-btn header-icon-button"
             :aria-label="'消息通知，' + notifications.unread_count + ' 条未读'" :aria-expanded="notifications.show"
             aria-controls="notifications-dialog" title="消息通知">
@@ -4411,6 +4415,12 @@
       @notify="showToast($event.message, $event.type || 'info')">
     </attribution-review>
 
+    <help-wiki
+      :show="helpWiki.show"
+      :initial-topic="helpWiki.topic"
+      @close="closeHelpWiki">
+    </help-wiki>
+
     <!-- Apple Native Toast Stack -->
     <div class="fixed bottom-18 sm:bottom-6 right-4 sm:right-6 z-[110] flex flex-col space-y-2 pointer-events-none">
       <transition-group name="toast">
@@ -4482,6 +4492,7 @@
   <script defer src="/static/group-review.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/attribution-review.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/issue-inspector.js?v={{ASSET_VERSION}}"></script>
+  <script defer src="/static/help-wiki.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/workbench.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/app.js?v={{ASSET_VERSION}}"></script>
 </body>

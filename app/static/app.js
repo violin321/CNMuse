@@ -158,6 +158,7 @@
           if (action === 'status') return openVideoStatusEditor(video);
           if (action === 'mark-duplicate') return markVideoDuplicateCovered(video);
           if (action === 'unmark-duplicate') return unmarkVideoDuplicateCovered(video);
+          if (action === 'help') return openHelpWiki(video?.topic || 'quickstart');
           if (action === 'settings') { currentTab.value = 'settings'; return; }
           if (action === 'library') {
             if (workbenchFromLibrary.value) { currentTab.value = 'videos'; return; }
@@ -1492,7 +1493,16 @@
           }
         };
 
-        const workbenchOverlayOpen = computed(() => workbenchPreview.show || attributionReview.show || collectionReview.show || sharedResourceReview.show
+        const helpWiki = reactive({ show: false, topic: 'quickstart' });
+        const openHelpWiki = (topic = 'quickstart') => {
+          helpWiki.topic = topic || 'quickstart';
+          helpWiki.show = true;
+        };
+        const closeHelpWiki = () => {
+          helpWiki.show = false;
+        };
+
+        const workbenchOverlayOpen = computed(() => workbenchPreview.show || attributionReview.show || helpWiki.show || collectionReview.show || sharedResourceReview.show
           || leftoverReview.show || resourceReplacement.show || sourceResources.show || supplementPublication.show
           || videoMagnetEditor.show || videoStatusEditor.show || mdcShortCodeReview.show);
 
@@ -2710,6 +2720,7 @@
           currentTab,
           taskHistoryVisible, workbenchRequest, workbenchRevision, workbenchOverlayOpen, openWorkbench, openTaskHistory, handleWorkbenchAction, noteQueuedJob,
           attributionReview, openAttributionReview, navigateAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback, markVideoDuplicateCovered, unmarkVideoDuplicateCovered,
+          helpWiki, openHelpWiki, closeHelpWiki,
           actorProfile,
           actorProfileStages,
           actorIdentity, actorIdentityDialogRef, actorIdentityAliases, actorIdentitySources, actorIdentitySourceCount,
@@ -3004,6 +3015,7 @@
     if (typeof window !== 'undefined' && window.CNMuseGroupReview) app.component('group-review', window.CNMuseGroupReview);
     if (typeof window !== 'undefined' && window.CNMuseAttributionReview) app.component('attribution-review', window.CNMuseAttributionReview);
     if (typeof window !== 'undefined' && window.CNMuseIssueInspector) app.component('issue-inspector', window.CNMuseIssueInspector);
+    if (typeof window !== 'undefined' && window.CNMuseHelpWiki) app.component('help-wiki', window.CNMuseHelpWiki);
     console.log('MOUNTING APP...');
     app.mount('#app');
     console.log('MOUNT SUCCESSFUL!');
