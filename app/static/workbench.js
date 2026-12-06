@@ -6,6 +6,27 @@
       ? item.has_magnet && item.resource_count < 2 && ['awaiting_transfer', 'transfer_failed'].includes(item.stage)
       : action === 'inspect' && item.stage === 'awaiting_file');
   const canSelect = item => eligible(item, 'submit') || eligible(item, 'inspect');
+  const resolvePrimaryAction = (v, jobs = []) => {
+    if (!v) return '';
+    const hasActiveJob = (jobs || []).some(j => j && ['queued', 'running'].includes(j.status));
+    const hasAttribution = v.stage === 'review'
+      || Number(v.shared_review_pending_count || 0) > 0
+      || Number(v.leftover_candidate_count || 0) > 0
+      || v.supplement_pending_count>0
+      || Number(v.supplement_publishable_count || 0) > 0
+      || Number(v.publication_review_count || 0) > 0;
+    if (hasAttribution) return 'attribution';
+    if (eligible(v, 'submit') && !hasActiveJob) return 'submit';
+    if (eligible(v, 'inspect') && !hasActiveJob) return 'inspect';
+    if (!v.has_magnet) return 'magnet';
+    if (Number(v.unconfirmed_transfer_count || 0) > 0 && !Number(v.active_transfer_job_count || 0)) return 'history';
+    if (Number(v.source_change_pending_count || 0) > 0 || Number(v.source_review_pending_count || 0) > 0) return 'resources';
+    if (v.recommended_action && ['resources', 'archive', 'attribution', 'jobs', 'status', 'preview'].includes(v.recommended_action)) {
+      return v.recommended_action;
+    }
+    if (v.media_type === 'collection' && v.mdc_status !== 'collection_archived' && v.has_magnet && !v.active_job) return 'archive';
+    return '';
+  };
   const queryKey = f => JSON.stringify([f.scope, f.stage, f.q.trim(), f.actor, f.page, f.sort_by || 'priority', f.reminder || '']);
   // Clamp the popover to the visual viewport, including the mobile keyboard.
   const filterMenuPlacement = (anchor, viewport) => {
@@ -19,7 +40,7 @@
     return { width: width + 'px', maxHeight: height + 'px', top: Math.max(upper, top) + 'px',
       left: Math.max(12, Math.min(anchor.left, viewport.width - width - 12)) + 'px' };
   };
-  if (typeof module !== 'undefined' && module.exports) module.exports = { eligible, queryKey, filterMenuPlacement };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { eligible, queryKey, filterMenuPlacement, resolvePrimaryAction };
   if (!root.Vue) return;
   const { ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } = root.Vue;
   root.CNMuseWorkbench = {
@@ -96,6 +117,10 @@
       };
 
       const activeGroup = computed(() => data.stages.find(s => s.id === filter.stage)?.group || filter.stage);
+      const subnavOpen = ref(false);
+      const isConcreteStage = computed(() => data.stages.some(s => s.id === filter.stage));
+      const visibleSubStages = computed(() => data.stages.filter(s => data.counts[s.id] && (['all', 'pending'].includes(activeGroup.value) || activeGroup.value === s.group)));
+      const showSubStages = computed(() => isConcreteStage.value || !['all', 'pending'].includes(activeGroup.value) || subnavOpen.value);
       const activeLabel = computed(() => activeReminder.value?.label || data.stages.find(s => s.id === filter.stage)?.label || groups.find(g => g.id === filter.stage)?.label || (filter.stage==='expanded' ? '未完成与已折叠候选' : '影片'));
       const selectedItems = computed(() => data.items.filter(v => selected.value.includes(v.code)));
       const submitCount = computed(() => selectedItems.value.filter(v => eligible(v, 'submit')).length);
@@ -115,6 +140,14 @@
         || Number(v.value.supplement_pending_count || 0) > 0
         || Number(v.value.supplement_publishable_count || 0) > 0
         || Number(v.value.publication_review_count || 0) > 0
+      ));
+      const hasActiveJob = computed(() => (detail.value?.jobs || []).some(j => j && ['queued', 'running'].includes(j.status)));
+      const primaryAction = computed(() => resolvePrimaryAction(v.value, detail.value?.jobs || []));
+      const hasLegacyAttributionEntries = computed(() => !!v.value && (
+        v.value.stage === 'review'
+        || Number(v.value.shared_review_pending_count || 0) > 0
+        || (Number(v.value.leftover_candidate_count || 0) > 0 && v.value.stage !== 'review')
+        || (hasSupplementPublication.value && hasAttributionWork.value)
       ));
       const shortCodeReviewable = computed(() => v.value && !v.value.in_emby && v.value.media_type !== 'collection'
         && (['failed','metadata_conflict'].includes(v.value.mdc_status) || v.value.mdc_parser_code)
@@ -266,8 +299,8 @@
         window.removeEventListener?.('scroll', positionFilterMenu, true);
         window.visualViewport?.removeEventListener('resize', positionFilterMenu);
         disposed = true; if (previousOverflow !== undefined) document.body.style.overflow = previousOverflow; invalidate(); ++detailId; detailController?.abort(); clearInterval(timer); mediaQuery?.removeEventListener('change', updateMobile); });
-      return { filter, data, groups, activeGroup, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
-        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, hasAttributionWork, shortCodeReviewable, panel, mobile,
+      return { filter, data, groups, activeGroup, subnavOpen, isConcreteStage, visibleSubStages, showSubStages, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
+        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, hasAttributionWork, hasActiveJob, primaryAction, hasLegacyAttributionEntries, shortCodeReviewable, panel, mobile,
         filterMenu, filterMenuQuery, filterMenuPanel, filterMenuStyle, filterMenuTitle, filterOptions, hasFilters, activeSort, activeReminder, visibleReminders,
         toggleFilterMenu, closeFilterMenu, pickFilter, resetFilters,
         moment, stateLabel, mdcLabels, count, eligible, choose, chooseReminder, showAllReminders, toggle, toggleAll, goPage, refresh, openDetail, closeDetail, panelKey, act, queue, emit };
@@ -330,8 +363,13 @@
   <div class="intake-layout" :class="{'has-detail':selectedCode}">
     <aside class="intake-nav" aria-label="工作台分类">
       <button v-for="g in groups" :key="g.id" @click="choose(g.id)" :class="{active:!filter.reminder && filter.stage===g.id}" :aria-pressed="!filter.reminder && filter.stage===g.id"><i :class="'ph '+g.icon" aria-hidden="true"></i><span>{{g.label}}</span><b>{{count(g.id)}}</b></button>
-      <div class="intake-nav-divider"></div>
-      <template v-for="s in data.stages" :key="s.id"><button v-if="data.counts[s.id] && (['all','pending'].includes(activeGroup) || activeGroup===s.group)" class="intake-subnav" @click="choose(s.id)" :class="{active:filter.stage===s.id}" :aria-pressed="filter.stage===s.id"><span>{{s.label}}</span><b>{{data.counts[s.id]}}</b></button></template>
+      <template v-if="visibleSubStages.length">
+        <div class="intake-nav-divider"></div>
+        <button v-if="['all','pending'].includes(activeGroup) && !isConcreteStage" type="button" class="intake-subnav-toggle" @click="subnavOpen = !subnavOpen" :aria-expanded="showSubStages"><span>细分环节</span><b>{{visibleSubStages.length}} 项</b><i class="ph ph-caret-down" :class="{open: showSubStages}" aria-hidden="true"></i></button>
+        <template v-if="showSubStages">
+          <button v-for="s in visibleSubStages" :key="s.id" class="intake-subnav" @click="choose(s.id)" :class="{active:filter.stage===s.id}" :aria-pressed="filter.stage===s.id"><span>{{s.label}}</span><b>{{data.counts[s.id]}}</b></button>
+        </template>
+      </template>
       <p>只读状态快照<br>不逐条请求远端服务</p>
     </aside>
     <section class="apple-grouped-card cn-panel intake-list" :aria-busy="loading" aria-label="工作台影片列表">
@@ -355,7 +393,7 @@
             <span class="intake-row-state"><span class="intake-status" :class="item.group"><b></b>{{item.label}}</span><small v-if="item.active_job">#{{item.active_job.id}} {{stateLabel(item.active_job.status)}}</small><small v-else-if="item.supplement_pending_count">{{item.supplement_pending_count}} 条补充资源待审核</small><small v-else-if="item.supplement_publishable_count">{{item.supplement_publishable_count}} 个文件待发布</small><small v-else-if="item.shared_review_pending_count>0">共享资源待确认</small><small v-else-if="item.leftover_candidate_count">{{item.leftover_candidate_count}} 个候选待确认</small><small v-else-if="item.stage==='awaiting_file'">下载进度未核验</small><small v-else-if="item.in_emby && item.group==='attention'">Emby 已有 · 仍需处理</small></span>
             <i class="ph ph-caret-right intake-row-arrow" aria-hidden="true"></i>
           </button>
-          <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-primary intake-group-entry" @click="act('group-review', item)">集中审核归属</button>
+          <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-group-entry" @click="act('group-review', item)">集中审核归属</button>
         </article>
       </div>
       <footer class="intake-pagination"><span>第 {{data.page}} / {{pages}} 页 · 每页 {{data.limit}} 部</span><div><button class="cn-control intake-button" :disabled="loading || data.page<=1" @click="goPage(data.page-1)" aria-label="工作台上一页"><i class="ph ph-caret-left"></i></button><button class="cn-control intake-button" :disabled="loading || data.page>=pages" @click="goPage(data.page+1)" aria-label="工作台下一页"><i class="ph ph-caret-right"></i></button></div></footer>
@@ -368,22 +406,31 @@
       <template v-else-if="v">
         <h4 class="intake-detail-title">{{v.title}}</h4>
         <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
-        <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" @action="act"></issue-inspector>
+        <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" :suppress-action="Boolean(primaryAction)" @action="act"></issue-inspector>
         <div class="intake-detail-actions">
-          <button v-if="hasAttributionWork" class="cn-control intake-button intake-primary" @click="act('attribution')">统一审核文件归属</button>
-          <button v-if="eligible(v,'submit') && !detail.jobs.some(j=>['queued','running'].includes(j.status))" class="cn-control intake-button intake-primary" :disabled="busy" @click="queue('submit',[v])">{{v.stage==='transfer_failed' ? '确认后重新排队' : '排队转存'}}</button>
-          <button v-if="eligible(v,'inspect') && !detail.jobs.some(j=>['queued','running'].includes(j.status))" class="cn-control intake-button intake-primary" :disabled="busy" @click="queue('inspect',[v])">核查已落盘文件</button>
-          <button v-if="v.stage==='review'" class="cn-control intake-button intake-primary" @click="act('review')">预览并审核候选</button>
-          <button v-if="v.shared_review_pending_count>0 || (v.leftover_candidate_count>0 && v.stage!=='review')" class="cn-control intake-button intake-primary" @click="act('shared')">{{v.shared_review_pending_count>0 ? '审核共享资源' : '审核剩余候选（'+v.leftover_candidate_count+'）'}}</button>
-          <button v-if="hasSupplementPublication" class="cn-control intake-button intake-primary" @click="act('publication')">{{v.publication_review_count ? '核查补充发布记录' : v.publication_pending_count || v.publication_awaiting_emby_count ? '查看补充发布进度' : '正式发布已审核内容'}}</button>
-          <button v-if="!v.has_magnet" class="cn-control intake-button intake-primary" @click="act('magnet')">补充资源链接</button>
-          <button v-if="v.media_type==='collection' && v.mdc_status!=='collection_archived' && v.has_magnet && !v.active_job" class="cn-control intake-button" @click="act('archive')">归档合集</button>
-          <button v-if="v.unconfirmed_transfer_count>0 && !v.active_transfer_job_count" class="cn-control intake-button intake-primary" @click="emit('history')">查看转存记录</button>
-          <button class="cn-control intake-button" :class="{'intake-primary':v.supplement_pending_count>0 || v.source_review_pending_count>0 || v.source_change_pending_count>0}" @click="act('resources')">{{v.source_change_pending_count>0 ? '核对来源变化' : '资源与补充'}}<span v-if="sourceCount>1">（{{sourceCount}} 条）</span></button>
-          <button class="cn-control intake-button" @click="act('preview')">原资源信息与预览</button>
-          <button v-if="['awaiting_emby','awaiting_supplement_emby'].includes(v.stage)" class="cn-control intake-button" @click="act('settings')">媒体库对账设置</button>
-          <button class="cn-control intake-button" @click="act('library')">在片库浏览</button>
+          <div class="intake-detail-primary">
+            <button v-if="hasAttributionWork || primaryAction==='attribution'" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='attribution'}" @click="act('attribution')">统一审核文件归属</button>
+            <button v-if="eligible(v,'submit') && !hasActiveJob" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='submit'}" :disabled="busy" @click="queue('submit',[v])">{{v.stage==='transfer_failed' ? '确认后重新排队' : '排队转存'}}</button>
+            <button v-if="eligible(v,'inspect') && !hasActiveJob" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='inspect'}" :disabled="busy" @click="queue('inspect',[v])">核查已落盘文件</button>
+            <button v-if="!v.has_magnet" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='magnet'}" @click="act('magnet')">补充资源链接</button>
+            <button v-if="v.unconfirmed_transfer_count>0 && !v.active_transfer_job_count" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='history'}" @click="emit('history')">查看转存记录</button>
+            <button v-if="(v.media_type==='collection' && v.mdc_status!=='collection_archived' && v.has_magnet && !v.active_job) || primaryAction==='archive'" class="cn-control intake-button" :class="{'intake-primary': primaryAction==='archive'}" @click="act('archive')">归档合集</button>
+            <button v-if="hasSupplementPublication && !hasAttributionWork" class="cn-control intake-button" @click="act('publication')">{{v.publication_review_count ? '核查补充发布记录' : v.publication_pending_count || v.publication_awaiting_emby_count ? '查看补充发布进度' : '正式发布已审核内容'}}</button>
+            <button v-if="primaryAction==='jobs'" class="cn-control intake-button intake-primary" @click="act('jobs')">查看后台任务与日志</button>
+            <button v-if="primaryAction==='status'" class="cn-control intake-button intake-primary" @click="act('status')">核对后人工校正状态</button>
+          </div>
+          <div class="intake-detail-secondary">
+            <button class="cn-control intake-button" :class="{'intake-primary': primaryAction==='resources'}" @click="act('resources')">{{v.source_change_pending_count>0 ? '核对来源变化' : v.source_review_pending_count>0 ? '核对多链接来源' : '资源与补充'}}<span v-if="sourceCount>1">（{{sourceCount}} 条）</span></button>
+            <button class="cn-control intake-button" :class="{'intake-primary': primaryAction==='preview'}" @click="act('preview')">原资源信息与预览</button>
+            <button v-if="['awaiting_emby','awaiting_supplement_emby'].includes(v.stage)" class="cn-control intake-button" @click="act('settings')">媒体库对账设置</button>
+            <button class="cn-control intake-button" @click="act('library')">在片库浏览</button>
+          </div>
         </div>
+        <details v-if="hasLegacyAttributionEntries" class="intake-maintenance intake-legacy-entries"><summary>旧版分项审核入口（兜底）<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div>
+          <button v-if="v.stage==='review'" class="cn-control intake-button" @click="act('review')">预览并审核候选</button>
+          <button v-if="v.shared_review_pending_count>0 || (v.leftover_candidate_count>0 && v.stage!=='review')" class="cn-control intake-button" @click="act('shared')">{{v.shared_review_pending_count>0 ? '审核共享资源' : '审核剩余候选（'+v.leftover_candidate_count+'）'}}</button>
+          <button v-if="hasSupplementPublication && hasAttributionWork" class="cn-control intake-button" @click="act('publication')">{{v.publication_review_count ? '核查补充发布记录' : v.publication_pending_count || v.publication_awaiting_emby_count ? '查看补充发布进度' : '正式发布已审核内容'}}</button>
+        </div><p>日常推荐直接使用上方「统一审核文件归属」；如遇特殊情况可由此打开旧版独立弹窗。</p></details>
         <p v-if="v.in_emby && v.group!=='done'" class="intake-muted intake-membership">Emby 已有本片；上方待办仍需继续处理。</p>
         <details class="intake-maintenance intake-film-maintenance"><summary>校正与维护<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div>
           <button v-if="v.stage==='review' && !v.in_emby" class="cn-control intake-button" @click="act('replace-resource')">更换资源</button>

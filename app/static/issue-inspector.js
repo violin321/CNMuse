@@ -76,6 +76,7 @@
       ngiPublication: Object,
       stagingProbe: Object,
       jobs: { type: Array, default: () => [] },
+      suppressAction: { type: Boolean, default: false },
     },
     emits: ['action'],
     setup(props) {
@@ -133,7 +134,7 @@
     <p v-if="latestFailedJob.error_message" class="intake-error-text">{{ latestFailedJob.error_message }}</p>
   </div>
 
-  <div v-if="recAction" class="intake-inspector-actions">
+  <div v-if="recAction && !suppressAction" class="intake-inspector-actions">
     <button type="button" class="cn-control intake-button intake-primary" @click="$emit('action', recAction.action)">
       建议下一步：{{ recAction.label }}
     </button>

@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const {eligible, queryKey, filterMenuPlacement} = require('../app/static/workbench.js');
+const {eligible, queryKey, filterMenuPlacement, resolvePrimaryAction} = require('../app/static/workbench.js');
 const js = fs.readFileSync('app/static/workbench.js','utf8');
 const vueContext = {console:{...console,warn(){}}};
 vm.runInNewContext(fs.readFileSync('app/static/vue.global.prod.js','utf8'),vueContext);
@@ -319,4 +319,74 @@ test('reminders render counts and scope independently of unread notifications',a
  for(const text of ['待办提醒','资源待确认','3 部','订阅范围'])assert.ok(texts.some(t=>t.includes(text)),text);
  h.ui.chooseReminder('resources');h.props.request={code:'different',nonce:2};await flush();
  assert.equal(h.ui.filter.reminder,'');h.cleanup();
+});
+
+test('detail panel enforces a single primary CTA and folds legacy split entries under disclosure',async()=>{
+ const h=harness();h.requests[0].resolve(response(listing()));await flush();
+ const ctx={window:{Vue:V}};vm.runInNewContext(js,ctx);
+ const render=V.compile(ctx.window.CNMuseWorkbench.template,{decodeEntities:value=>value});
+ h.ui.selectedCode.value='multi';
+ const compoundScenarios=[
+  {name:'all-attribution-flags',video:film('multi',{stage:'review',shared_review_pending_count:1,leftover_candidate_count:4,supplement_pending_count:2,supplement_publishable_count:1,source_change_pending_count:1,unconfirmed_transfer_count:1,active_transfer_job_count:0}),expected:'attribution'},
+  {name:'awaiting-transfer',video:film('multi',{stage:'awaiting_transfer',has_magnet:1,resource_count:1}),expected:'submit'},
+  {name:'awaiting-file',video:film('multi',{stage:'awaiting_file',has_magnet:1}),expected:'inspect'},
+  {name:'no-magnet',video:film('multi',{stage:'no_magnet',has_magnet:0}),expected:'magnet'},
+  {name:'source-change',video:film('multi',{stage:'source_change',source_change_pending_count:1}),expected:'resources'},
+  {name:'manual-archive',video:film('multi',{stage:'manual_review',media_type:'collection',recommended_action:'archive'}),expected:'archive'},
+  {name:'manual-status',video:film('multi',{stage:'manual_review',recommended_action:'status'}),expected:'status'},
+  {name:'ngi-uncertain',video:film('multi',{stage:'ngi_uncertain',recommended_action:'jobs'}),expected:'jobs'},
+  {name:'complete',video:film('multi',{stage:'complete',in_emby:1}),expected:''}
+ ];
+ const hasPrimaryClass=node=>{
+  const cls=node?.props?.class;
+  if(!cls)return false;
+  if(typeof cls==='string')return cls.split(/\s+/).includes('intake-primary');
+  if(Array.isArray(cls))return cls.some(c=>hasPrimaryClass({props:{class:c}}));
+  if(typeof cls==='object')return Boolean(cls['intake-primary']);
+  return false;
+ };
+ for(const sc of compoundScenarios){
+  assert.equal(resolvePrimaryAction(sc.video,[]),sc.expected,sc.name);
+  h.ui.detail.value={video:sc.video,jobs:[],actors:[],attempts:[],candidates:[]};
+  const state=Object.fromEntries(Object.entries(h.ui).map(([key,value])=>[key,V.unref(value)]));
+  const tree=render({...state,overlayOpen:false,active:true,action(){}},[]);
+  const primaries=[];
+  let inspectorSuppress=null;
+  const walk=node=>{
+   if(!node)return;
+   if(Array.isArray(node)){node.forEach(walk);return;}
+   if(typeof node!=='object')return;
+   if(node.type==='button'&&hasPrimaryClass(node))primaries.push(node);
+   if(node.type==='issue-inspector')inspectorSuppress=node.props?.suppressAction ?? node.props?.['suppress-action'];
+   walk(node.children);
+  };
+  walk(tree);
+  assert.equal(primaries.length,sc.expected?1:0,sc.name+' primary button count');
+  if(sc.expected)assert.equal(inspectorSuppress,true,sc.name+' must suppress duplicate inspector CTA');
+ }
+ h.cleanup();
+});
+
+test('sidebar folds sub-stages on overview and reveals them when selecting a group or toggling',async()=>{
+ const h=harness();
+ h.requests[0].resolve(response({
+  ...listing(film('a')),
+  counts:{review:2,awaiting_transfer:3,ngi_processing:1},
+  summary:{pending:6,attention:2,waiting:3,processing:1,done:0,all:6},
+  stages:[
+   {id:'review',label:'多视频待确认',group:'attention'},
+   {id:'awaiting_transfer',label:'等待提交转存',group:'waiting'},
+   {id:'ngi_processing',label:'NGi 刮削处理中',group:'processing'}
+  ]
+ }));await flush();
+ assert.equal(h.ui.filter.stage,'pending');
+ assert.equal(h.ui.visibleSubStages.value.length,3);
+ assert.equal(h.ui.showSubStages.value,false);
+ h.ui.subnavOpen.value=true;
+ assert.equal(h.ui.showSubStages.value,true);
+ h.ui.subnavOpen.value=false;
+ h.ui.choose('attention');
+ assert.equal(h.ui.showSubStages.value,true);
+ assert.deepEqual(h.ui.visibleSubStages.value.map(s=>s.id),['review']);
+ h.cleanup();
 });
