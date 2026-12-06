@@ -190,12 +190,14 @@ class TelegramBotService:
             from app import database as database_module
             from app.cover_cache import (
                 cache_path,
-                fetch_cover_as_jpeg,
                 read_cached_cover,
+                variant_cache_path,
+                write_cached_cover,
+            )
+            from app.image_proxy import (
+                fetch_cover_as_jpeg,
                 resize_cover_as_jpeg,
                 validate_cover_url,
-                write_cached_cover,
-                variant_cache_path,
             )
             validate_cover_url(raw_url)
             covers_dir = os.path.join(database_module.DATA_DIR, "covers")

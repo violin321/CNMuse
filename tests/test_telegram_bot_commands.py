@@ -290,6 +290,23 @@ class TelegramBotCommandsTests(unittest.TestCase):
         self.assertIn("原站作品页", form["reply_markup"])
         self.assertIn("photo", files)
 
+    def test_load_cover_jpeg_imports_image_proxy_and_caches_card_variant(self):
+        from app.telegram_bot import TelegramBotService
+
+        fake_jpeg = b"\xff\xd8\xff\xe0" + b"0" * 64 + b"\xff\xd9"
+        with patch.object(db, "DATA_DIR", self.tmp.name), \
+             patch("app.image_proxy.validate_cover_url") as val, \
+             patch("app.image_proxy.fetch_cover_as_jpeg", return_value=fake_jpeg) as fetcher, \
+             patch("app.image_proxy.resize_cover_as_jpeg", return_value=fake_jpeg) as resizer:
+            first = TelegramBotService._load_cover_jpeg("https://img.madouqu.com/wp-content/uploads/2026/12/test.webp")
+            second = TelegramBotService._load_cover_jpeg("https://img.madouqu.com/wp-content/uploads/2026/12/test.webp")
+
+        self.assertEqual(first, fake_jpeg)
+        self.assertEqual(second, fake_jpeg)
+        self.assertEqual(val.call_count, 2)
+        fetcher.assert_called_once()
+        resizer.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
