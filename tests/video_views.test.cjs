@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8');
+const {withModules} = require('./helpers/load_modules.cjs');
+const source = withModules(fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8'));
 function createView(savedMode) {
   let ui;
   const store = new Map([['cnmuse_video_view_mode', savedMode]]);

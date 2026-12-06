@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8');
+const { withModules } = require('./helpers/load_modules.cjs');
+const source = withModules(fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8'));
 const response = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
 const actor = (id, name, extra = {}) => ({ id, name, canonical_actor_id: id, identity_revision: 'group-' + id,
   identity_sources: [{ id, name, video_count: 3 }], ...extra });

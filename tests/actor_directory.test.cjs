@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8');
+const { withModules } = require('./helpers/load_modules.cjs');
+const source = withModules(fs.readFileSync(path.join(__dirname, '../app/static/app.js'), 'utf8'));
 const result = (name, total = 1) => ({ok:true, json:async()=>({actors:[{id:1,name}],total,facets:{active:total}})});
 function createUI() {
   let ui, timerId = 0;

@@ -1,4 +1,23 @@
     const { createApp, ref, reactive, onMounted, onBeforeUnmount, computed, watch } = Vue;
+    const _cnmuseModules = (typeof globalThis !== 'undefined' ? globalThis : window).CNMuseModules || {};
+    const {
+      themeList,
+      subDateOptions,
+      cd2AuthList,
+      webhookChannelList,
+      taskStatusOptions,
+      taskStatusLabel,
+      formatSubDateRange,
+      formatFileSize,
+      formatTime,
+      formatWaitingSince,
+      isSupportedResourceLink,
+      transferOutcome,
+      jobTypeLabel,
+      jobDurationLabel,
+      jobStatusLabel,
+      jobResultLabel,
+    } = _cnmuseModules.helpers;
 
     console.log('STARTING VUE SETUP...');
     const app = createApp({
@@ -15,251 +34,85 @@
         const themeMenuRef = ref(null);
         const versionMenuOpen = ref(false);
         const versionMenuRef = ref(null);
-        const notifications = reactive({
-          show: false, loading: false, saving: false, loaded: false, error: '', notice: '',
-          items: [], total: 0, total_count: 0, read_count: 0, unread_count: 0, latest_id: 0,
-          unread_only: false, level: 'all', page: 1, limit: 20, has_more: false
+        const {
+          notifications,
+          notificationLevels,
+          notificationLevelLabel,
+          fetchNotifications,
+          closeNotifications,
+          openNotifications,
+          notificationKeydown,
+          filterNotifications,
+          markNotificationsRead,
+          deleteNotifications,
+          openNotificationTarget,
+          disposeNotifications,
+        } = _cnmuseModules.createNotificationsModule({
+          isDisposed: () => pageDisposed,
+          showToast: (...args) => showToast(...args),
+          themeMenuOpen,
+          versionMenuOpen,
+          openWorkbench: (...args) => openWorkbench(...args),
+          setTab: (tab) => { currentTab.value = tab; },
+          fetchJobs: (...args) => fetchJobs(...args),
+          fetchLogs: (...args) => fetchLogs(...args),
         });
-        let notificationRequest = 0;
-        let notificationAbortController = null;
-        let notificationLastFetch = 0;
-        let notificationSeenId = null;
-        let notificationFocus = null;
-        let notificationBodyOverflow = null;
-        const notificationLevels = [
-          {value: 'all', label: '全部消息'}, {value: 'success', label: '成功'},
-          {value: 'warning', label: '待处理'}, {value: 'error', label: '错误'}, {value: 'info', label: '其他'}
-        ];
-        const notificationLevelLabel = (level) => ({success: '成功', warning: '待处理', error: '错误', info: '消息'})[level] || '消息';
-        const fetchNotifications = async (force = false, afterMutation = false) => {
-          if (pageDisposed || (notifications.saving && !afterMutation) || (!force && (notifications.loading || Date.now() - notificationLastFetch < 30000))) return;
-          notificationAbortController?.abort();
-          const request = ++notificationRequest;
-          const controller = new AbortController();
-          notificationAbortController = controller;
-          notifications.loading = true;
-          try {
-            const params = new URLSearchParams({unread_only: String(notifications.unread_only), level: notifications.level,
-              page: String(notifications.page), limit: String(notifications.limit)});
-            const response = await fetch('/api/notifications?' + params, {signal: controller.signal});
-            const data = await response.json();
-            if (request !== notificationRequest || pageDisposed) return false;
-            if (!response.ok || !data.success) throw new Error(data.detail || '通知读取失败');
-            const lastPage = Math.max(1, Math.ceil((data.total || 0) / notifications.limit));
-            if (notifications.page > lastPage) {
-              notifications.page = lastPage;
-              return await fetchNotifications(true, afterMutation);
-            }
-            if (notificationSeenId !== null && data.latest_id > notificationSeenId && data.unread_count > 0 && !document.hidden) {
-              showToast('收到新消息，可在顶部通知中查看', 'info');
-            }
-            notificationSeenId = Math.max(notificationSeenId || 0, data.latest_id || 0);
-            Object.assign(notifications, {items: data.items || [], total: data.total || 0,
-              total_count: data.total_count || 0, read_count: data.read_count || 0,
-              unread_count: data.unread_count || 0, latest_id: data.latest_id || 0, has_more: !!data.has_more,
-              loaded: true, error: ''});
-            notificationLastFetch = Date.now();
-            return true;
-          } catch (error) {
-            if (request === notificationRequest && !pageDisposed && error.name !== 'AbortError') notifications.error = '暂时无法读取通知，请重试';
-            return false;
-          } finally {
-            if (request === notificationRequest) notifications.loading = false;
-          }
-        };
-        const closeNotifications = (restoreFocus = true) => {
-          notifications.show = false;
-          if (notificationBodyOverflow !== null) {
-            document.body.style.overflow = notificationBodyOverflow;
-            notificationBodyOverflow = null;
-          }
-          if (restoreFocus) notificationFocus?.focus();
-        };
-        const openNotifications = async () => {
-          notificationFocus = document.activeElement;
-          notifications.show = true;
-          themeMenuOpen.value = false;
-          versionMenuOpen.value = false;
-          if (notificationBodyOverflow === null) {
-            notificationBodyOverflow = document.body.style.overflow || '';
-            document.body.style.overflow = 'hidden';
-          }
-          await Vue.nextTick();
-          document.getElementById('notifications-dialog')?.focus();
-          await fetchNotifications(true);
-        };
-        const notificationKeydown = (event) => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeNotifications(); return; }
-          if (event.key !== 'Tab') return;
-          const nodes = [...event.currentTarget.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled),summary')];
-          const first = nodes[0], last = nodes[nodes.length - 1];
-          if (!first) { event.preventDefault(); return; }
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
-          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-        };
-        const filterNotifications = (page = 1) => {
-          if (notifications.saving) return;
-          notifications.page = page;
-          notifications.notice = '';
-          return fetchNotifications(true);
-        };
-        const markNotificationsRead = async (item = null) => {
-          if (notifications.saving || !notifications.loaded) return;
-          notificationAbortController?.abort();
-          ++notificationRequest;
-          notifications.loading = false;
-          notifications.saving = true;
-          notifications.error = '';
-          notifications.notice = '';
-          try {
-            const response = await fetch('/api/notifications/read', {method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify(item ? {ids: [item.id]} : {through_id: notifications.latest_id})});
-            const data = await response.json();
-            if (!response.ok || !data.success) throw new Error(data.detail || '已读状态保存失败');
-            if (pageDisposed) return;
-            if (!item || (notifications.unread_only && notifications.items.length === 1)) notifications.page = 1;
-            await fetchNotifications(true, true);
-          } catch (error) {
-            if (!pageDisposed) notifications.error = '已读状态保存失败，请重试';
-            return;
-          } finally { notifications.saving = false; }
-        };
-        const deleteNotifications = async (scope, item = null) => {
-          if (pageDisposed || notifications.saving || !notifications.loaded) return;
-          if (!['single', 'read', 'all'].includes(scope)) return;
-          if (scope === 'single' && !Number.isSafeInteger(item?.id)) return;
-          if (scope === 'read' && !notifications.read_count) return;
-          if (scope === 'all' && !notifications.total_count) return;
-          const payload = scope === 'single' ? {scope, id: item.id} : {scope, through_id: notifications.latest_id};
-          if (scope === 'all' && !window.confirm('确定清空截至本次刷新时已存在的全部通知吗？\n覆盖所有类型及全部分页，包括未读通知。\n之后新到达的通知会保留；影片、任务和日志不会受影响。')) return;
-          notificationAbortController?.abort();
-          ++notificationRequest;
-          notifications.loading = false;
-          notifications.saving = true;
-          notifications.error = '';
-          notifications.notice = '';
-          try {
-            const response = await fetch('/api/notifications/delete', {method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify(payload)});
-            const data = await response.json();
-            if (!response.ok || !data.success) throw new Error(data.detail || '通知删除失败');
-            const deletedCount = Math.max(0, Number(data.deleted_count) || 0);
-            if (pageDisposed) return;
-            const refreshed = await fetchNotifications(true, true);
-            if (pageDisposed) return;
-            notifications.notice = deletedCount ? '已删除 ' + deletedCount + ' 条通知' : '没有需要删除的通知';
-            if (refreshed === false) notifications.error = '删除已完成，但暂时无法刷新通知，请重试';
-          } catch (error) {
-            if (!pageDisposed) notifications.error = '暂时无法确认删除结果，列表暂时保留；请刷新核对后重试';
-            return;
-          } finally { notifications.saving = false; }
-        };
-        const openNotificationTarget = (item) => {
-          closeNotifications(false);
-          if (item.video_code) {
-            openWorkbench({code: item.video_code});
-          } else if (item.job_id) {
-            currentTab.value = 'logs';
-            fetchJobs();
-            fetchLogs();
-          } else {
-            currentTab.value = 'logs';
-            fetchLogs();
-          }
-        };
+        const {
+          logs,
+          includeLegacyLogs,
+          logQuery,
+          logModuleFilter,
+          logLevelFilter,
+          filteredLogs,
+          formatLogMessage,
+          copyAllLogs,
+          fetchLogs,
+          clearLogs,
+          disposeLogs,
+        } = _cnmuseModules.createLogsModule({
+          copyText: (...args) => copyText(...args),
+          showToast: (...args) => showToast(...args),
+        });
+        const {
+          tasks,
+          taskTotal,
+          taskLoading,
+          taskError,
+          taskActors,
+          taskFilter,
+          selectedTaskIds,
+          taskActorMenuOpen,
+          taskActorMenuRef,
+          selectedTaskCount,
+          selectedTaskRows,
+          selectedProtectedTaskCount,
+          allVisibleTasksSelected,
+          resetTaskSelection,
+          fetchTaskActors,
+          fetchTasks,
+          debounceFetchTasks,
+          selectTaskStatus,
+          selectTaskActor,
+          toggleTaskSelection,
+          toggleAllVisibleTasks,
+          batchReleaseTasks,
+          batchDeleteTasks,
+          releaseTask,
+          retryTask,
+          disposeTasks,
+        } = _cnmuseModules.createTasksModule({
+          showToast: (...args) => showToast(...args),
+          fetchStats: (...args) => fetchStats(...args),
+          fetchVideos: () => fetchVideos(videoFilter.page),
+          getCurrentTab: () => currentTab.value,
+          transferOutcome,
+        });
         const versionInfo = reactive({
           name: 'CNMuse',
           version: '…',
           channel: 'stable',
           build: 'loading'
         });
-
-        const themeList = [
-          {
-            id: 'dark',
-            name: '暗夜极夜',
-            desc: 'OLED 纯黑极致沉浸',
-            icon: 'ph-fill ph-moon',
-            outlineIcon: 'ph ph-moon',
-            iconColor: '#818cf8',
-            previewBg: '#000000',
-            previewBorder: 'rgba(255,255,255,0.15)',
-            colors: ['#000000', '#141416', '#ff2d55'],
-            badge: 'OLED',
-            badgeBg: 'rgba(255,45,85,0.15)',
-            badgeColor: '#ff2d55'
-          },
-          {
-            id: 'light',
-            name: '日光晨曦',
-            desc: '明亮纯净通透视野',
-            icon: 'ph-fill ph-sun',
-            outlineIcon: 'ph ph-sun',
-            iconColor: '#f59e0b',
-            previewBg: '#f4f5f8',
-            previewBorder: 'rgba(0,0,0,0.1)',
-            colors: ['#f4f5f8', '#ffffff', '#e11d48'],
-            badge: 'Light',
-            badgeBg: 'rgba(245,158,11,0.15)',
-            badgeColor: '#d97706'
-          },
-          {
-            id: 'midnight',
-            name: '午夜流光',
-            desc: '深邃靛蓝科技冷调',
-            icon: 'ph-fill ph-sparkle',
-            outlineIcon: 'ph ph-sparkle',
-            iconColor: '#818cf8',
-            previewBg: '#080c14',
-            previewBorder: 'rgba(99,102,241,0.25)',
-            colors: ['#080c14', '#101626', '#6366f1'],
-            badge: 'Slate',
-            badgeBg: 'rgba(99,102,241,0.15)',
-            badgeColor: '#818cf8'
-          },
-          {
-            id: 'cinema',
-            name: '胶片影院',
-            desc: '温暖胶片复古琥珀',
-            icon: 'ph-fill ph-film-strip',
-            outlineIcon: 'ph ph-film-strip',
-            iconColor: '#f59e0b',
-            previewBg: '#100e0c',
-            previewBorder: 'rgba(245,158,11,0.25)',
-            colors: ['#100e0c', '#1a1613', '#f59e0b'],
-            badge: 'Cinema',
-            badgeBg: 'rgba(245,158,11,0.15)',
-            badgeColor: '#f59e0b'
-          },
-          {
-            id: 'cyberpunk',
-            name: '极光魅影',
-            desc: '赛博霓虹电光紫粉',
-            icon: 'ph-fill ph-lightning',
-            outlineIcon: 'ph ph-lightning',
-            iconColor: '#ec4899',
-            previewBg: '#090611',
-            previewBorder: 'rgba(236,72,153,0.3)',
-            colors: ['#090611', '#130d22', '#ec4899'],
-            badge: 'Neon',
-            badgeBg: 'rgba(236,72,153,0.15)',
-            badgeColor: '#ec4899'
-          },
-          {
-            id: 'auto',
-            name: '跟随系统',
-            desc: '智能同步设备外观',
-            icon: 'ph-fill ph-desktop',
-            outlineIcon: 'ph ph-desktop',
-            iconColor: '#38bdf8',
-            previewBg: '#1e293b',
-            previewBorder: 'rgba(56,189,248,0.25)',
-            colors: ['#0f172a', '#334155', '#38bdf8'],
-            badge: 'Auto',
-            badgeBg: 'rgba(56,189,248,0.15)',
-            badgeColor: '#38bdf8'
-          }
-        ];
 
         const currentThemeMeta = computed(() => {
           return themeList.find(t => t.id === theme.value) || themeList[0];
@@ -340,13 +193,41 @@
           }
         };
         const actorProfile = reactive({ id: null, data: null, loading: false, error: '', scope: 'pending', stage: 'all', page: 1 });
-        const actorIdentity = reactive({ show: false, loading: false, saving: false, searching: false,
-          actor: null, query: '', candidates: [], searched: false, target: null, primary: 'current',
-          preview: null, detachSource: null, error: '' });
-        const actorIdentityDialogRef = ref(null);
-        let actorIdentityRequest = 0;
-        let actorIdentitySearchRequest = 0;
-        let actorIdentitySearchController = null;
+        const {
+          actorIdentity,
+          actorIdentityDialogRef,
+          actorIdentityAliases,
+          actorIdentitySources,
+          actorIdentitySourceCount,
+          actorIdentitySourceUrl,
+          actorIdentityMergeIds,
+          actorIdentityReady,
+          resetActorIdentitySearch,
+          closeActorIdentity,
+          readActorIdentity,
+          openActorIdentity,
+          searchActorIdentity,
+          selectActorIdentityTarget,
+          selectActorIdentityPrimary,
+          previewActorIdentity,
+          previewActorIdentityDetach,
+          cancelActorIdentityPreview,
+          confirmActorIdentity,
+          actorIdentityKeydown,
+          disposeActorIdentity,
+        } = _cnmuseModules.createActorIdentityModule({
+          actorProfile,
+          bumpWorkbenchRevision: () => { workbenchRevision.value++; },
+          refreshAfterIdentityChange: () => Promise.allSettled([
+            fetchActors(actorFilter.page),
+            fetchLibraryActors(),
+            fetchSubscribedActors(),
+            fetchTaskActors(),
+            fetchStats(),
+          ]),
+          openActorProfile: (...args) => openActorProfile(...args),
+          showToast: (...args) => showToast(...args),
+        });
         const screenshotViewer = reactive({ show: false, sources: [], index: 0, localCover: '', failed: false, loading: false });
         const screenshotDialogRef = ref(null);
         const currentScreenshot = computed(() => screenshotViewer.sources[screenshotViewer.index] || null);
@@ -570,14 +451,6 @@
           saving: false
         });
 
-        const subDateOptions = [
-          { value: 'today', label: '从今日起（推荐）', desc: '按发布日期从关注当天起；同日早些时候发布的作品也包含', badge: '防爆仓' },
-          { value: '30_days', label: '近 30 天作品', desc: '从关注时确定的 30 天前起，不是每天滚动的时间窗口', badge: '近1月' },
-          { value: '90_days', label: '近 90 天作品', desc: '从关注时确定的 90 天前起，不是每天滚动的时间窗口', badge: '近1季' },
-          { value: 'all', label: '不限发布日期', desc: '勾选补录后，扫描全历史并逐部排队转存；可能产生大量任务', badge: '谨慎' },
-          { value: 'custom', label: '自定义起始日期', desc: '从指定的具体日期开始转存', badge: '指定' }
-        ];
-
         const openSubscribeModal = (actor) => {
           subscribeModal.actor = actor;
           if (actor.is_subscribed && actor.subscription_start_date) {
@@ -691,55 +564,57 @@
           return actor.last_reconciled_at ? '已完成全量对账' : '尚未执行';
         };
 
-        const formatSubDateRange = (dateVal) => {
-          if (!dateVal) return '全部';
-          if (dateVal === 'all') return '不限日期（补录可转存全历史）';
-          return dateVal + ' 起';
-        };
-
-        const embyStatus = reactive({
-          testing: false,
-          syncing: false
-        });
-
-
-        // CD2 认证方式自定义菜单
-        const cd2AuthMenuOpen = ref(false);
-        const cd2AuthMenuRef = ref(null);
-        const cd2AuthList = [
-          { value: 'token', label: 'Bearer Token (推荐)', icon: 'ph-bold ph-key', desc: '在 CD2 设置中获取永久 Token，免密码更安全' },
-          { value: 'user_pass', label: '账号密码登录', icon: 'ph-bold ph-user-circle', desc: '使用 CloudDrive2 账号与密码认证登录' }
-        ];
-        const currentCd2AuthMeta = computed(() => {
-          return cd2AuthList.find(a => a.value === (settings.value ? settings.value.cd2_auth_type : "")) || cd2AuthList[0];
-        });
-        const selectCd2AuthType = (val) => {
-          if (settings.value) settings.value.cd2_auth_type = val;
-          cd2AuthMenuOpen.value = false;
-        };
-
-        // 通知通道自定义菜单
-        const webhookMenuOpen = ref(false);
-        const webhookMenuRef = ref(null);
-        const webhookChannelList = [
-          { value: 'bark', label: 'Bark (iOS 最佳推荐推送)', icon: 'ph-bold ph-bell-simple', desc: '即时推送至 iPhone / iPad 锁屏与角标' },
-          { value: 'wecom', label: '企业微信群机器人 (Markdown)', icon: 'ph-bold ph-chat-circle-dots', desc: '企业微信群机器人 Markdown 卡片消息' },
-          { value: 'telegram', label: 'Telegram Bot', icon: 'ph-bold ph-paper-plane-tilt', desc: 'Telegram 机器人推送群组或私聊' },
-          { value: 'feishu', label: '飞书群机器人', icon: 'ph-bold ph-airplane', desc: '飞书群自定义 Bot 富文本消息' },
-          { value: 'dingtalk', label: '钉钉群机器人', icon: 'ph-bold ph-lightning', desc: '钉钉群自定义机器人即时消息' },
-          { value: 'serverchan', label: 'Server酱 (微信推送)', icon: 'ph-bold ph-wechat-logo', desc: '微信服务号推送通道' },
-          { value: 'generic', label: '通用 Webhook (HTTP POST)', icon: 'ph-bold ph-brackets-curly', desc: '标准 JSON 结构化数据包推送' }
-        ];
-        const currentWebhookMeta = computed(() => {
-          return webhookChannelList.find(c => c.value === (settings.value ? settings.value.webhook_type : "")) || webhookChannelList[0];
-        });
-        const selectWebhookType = (val) => {
-          if (settings.value) settings.value.webhook_type = val;
-          webhookMenuOpen.value = false;
-        };
-
-        const webhookUrl = computed(() => {
-          return (typeof window !== 'undefined' ? window.location.origin : '') + '/api/webhook/mdcng';
+        const {
+          settings,
+          settingsLoaded,
+          settingsLoading,
+          networkTest,
+          mcpInfo,
+          mcpLoading,
+          mcpClientTab,
+          showMcpDoc,
+          mcpTestStatus,
+          accountInfo,
+          accountForm,
+          accountSaving,
+          embyStatus,
+          cd2AuthMenuOpen,
+          cd2AuthMenuRef,
+          currentCd2AuthMeta,
+          selectCd2AuthType,
+          webhookMenuOpen,
+          webhookMenuRef,
+          currentWebhookMeta,
+          selectWebhookType,
+          webhookUrl,
+          mdcSuggestedWatchDir,
+          mdcSuggestedKeyword,
+          collectionFolderPreview,
+          partSuffixPreview,
+          fetchMcpInfo,
+          fetchSettings,
+          fetchVersion,
+          fetchAccount,
+          updateAccountCredentials,
+          saveSettings,
+          testNetwork,
+          clearNetworkProxy,
+          normalizeSourceUrls,
+          testMcp,
+          testCD2,
+          testMDC,
+          testEmby,
+          syncEmby,
+          testNotification,
+        } = _cnmuseModules.createSettingsModule({
+          versionInfo,
+          showToast: (...args) => showToast(...args),
+          fetchStats: (...args) => fetchStats(...args),
+          noteQueuedJob: (...args) => noteQueuedJob(...args),
+          refreshCatalog: () => {
+            fetchActors(actorFilter.page);
+            fetchVideos(videoFilter.page);
+          },
         });
 
         // Browser links may use a public reverse-proxy URL while backend automation
@@ -756,101 +631,6 @@
         const mdcConsoleUrl = computed(() => preferredConsoleUrl(
           settings.value?.mdcng_public_url, settings.value?.mdcng_server_url, ''
         ));
-
-        // 依据目标网盘路径模板动态推算 MDC-NG 需设置的监控目录
-        const mdcSuggestedWatchDir = computed(() => {
-          const folder = (settings.value?.cd2_dest_folder || '').trim();
-          if (!folder) return '/115open/媒体库';
-          const braceIdx = folder.indexOf('{');
-          let base = braceIdx !== -1 ? folder.substring(0, braceIdx) : folder;
-          base = base.replace(/\/+$/, '');
-          return base || '/115open/媒体库/madouni';
-        });
-
-        // 依据监控目录最后一级名称动态推算 MDC-NG 国产分类 (cn) 路径关键字
-        const mdcSuggestedKeyword = computed(() => {
-          const dir = mdcSuggestedWatchDir.value;
-          const parts = dir.split('/').filter(Boolean);
-          return parts.length > 0 ? parts[parts.length - 1] : 'madouni';
-        });
-
-        const collectionFolderPreview = computed(() => {
-          const template = (settings.value?.cd2_collection_folder || '').trim();
-          if (!template) return '尚未设置合集归档目录';
-          return template
-            .replaceAll('{actor}', '示例艺人')
-            .replaceAll('{code}', 'xb0000')
-            .replaceAll('{title}', '示例合集');
-        });
-
-        const partSuffixPreview = computed(() => {
-          const template = (settings.value?.mdcng_part_suffix_template || '-cd{part}').trim();
-          return template.replaceAll('{part}', '1').replaceAll('{part_letter}', 'A');
-        });
-
-        const testMDC = async () => {
-          try {
-            if (!await saveSettings(true)) return;
-            showToast('正在测试与 MDC-NG 服务的连通性...', 'info');
-            const res = await fetch('/api/mdcng/test', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                server_url: settings.value?.mdcng_server_url,
-                api_key: settings.value?.mdcng_api_key
-              })
-            });
-            const data = await res.json();
-            if (data.success && data.authenticated) {
-              showToast(data.message || 'MDC-NG 网络可达，认证通过', data.usable ? 'success' : 'info');
-            } else if (data.success && data.reachable) {
-              showToast(data.message || 'MDC-NG 网络可达，但认证未通过', 'warning');
-            } else {
-              showToast(data.error || '无法连接 MDC-NG 服务', 'error');
-            }
-          } catch(e) {
-            showToast('连接异常: ' + e, 'error');
-          }
-        };
-
-        const testEmby = async () => {
-          embyStatus.testing = true;
-          try {
-            if (!await saveSettings(true)) return;
-            const resp = await fetch('/api/emby/test', { method: 'POST' });
-            const data = await resp.json();
-            if (data.success) {
-              showToast(data.message || 'Emby 连接成功', 'success');
-            } else {
-              showToast('Emby 连接失败: ' + (data.error || '未知错误'), 'error');
-            }
-          } catch(e) {
-            showToast('请求异常: ' + e, 'error');
-          } finally {
-            embyStatus.testing = false;
-          }
-        };
-
-        const syncEmby = async () => {
-          embyStatus.syncing = true;
-          try {
-            if (!await saveSettings(true)) return;
-            showToast('正在提交 Emby 全量入库比对...', 'info');
-            const resp = await fetch('/api/emby/sync', { method: 'POST' });
-            const data = await resp.json();
-            if (resp.ok && data.success) {
-              const suffix = data.job_id ? ' (#' + data.job_id + ')' : '';
-              showToast((data.message || '已进入任务队列') + suffix, 'info');
-              noteQueuedJob(data, 'emby_sync');
-            } else {
-              showToast('同步失败: ' + (data.detail || data.error || '未知错误'), 'error');
-            }
-          } catch(e) {
-            showToast('请求异常: ' + e, 'error');
-          } finally {
-            embyStatus.syncing = false;
-          }
-        };
 
         const libraryActors = ref([]);
         const actorMenuOpen = ref(false);
@@ -1386,70 +1166,6 @@
           fetchVideos(1);
         };
 
-        const testNotification = async () => {
-          try {
-            if (!await saveSettings(true)) return;
-            const resp = await fetch('/api/settings/test-notification', { method: 'POST' });
-            const data = await resp.json();
-            if (data.success) {
-              showToast(data.message, 'success');
-            } else {
-              showToast('通知发送失败: ' + (data.error || '未知错误'), 'error');
-            }
-          } catch(e) {
-            showToast('请求异常: ' + e, 'error');
-          }
-        };
-
-        const tasks = ref([]);
-        const taskTotal = ref(0);
-        const taskLoading = ref(false);
-        const taskError = ref('');
-        const taskActors = ref([]);
-        const taskFilter = reactive({ q: '', status: 'all', actor: '', page: 1, limit: 50 });
-        const selectedTaskIds = reactive(new Set());
-        const taskActorMenuOpen = ref(false);
-        const taskActorMenuRef = ref(null);
-        const taskStatusOptions = [
-          { value: 'all', label: '全部' },
-          { value: 'success', label: '已接受' },
-          { value: 'active', label: '排队中' },
-          { value: 'failed', label: '失败' },
-          { value: 'released', label: '已解除保护' },
-          { value: 'superseded', label: '已更换资源' }
-        ];
-        const selectedTaskCount = computed(() => selectedTaskIds.size);
-        const selectedTaskRows = computed(() => tasks.value.filter(task => selectedTaskIds.has(task.id)));
-        const selectedProtectedTaskCount = computed(() => selectedTaskRows.value.filter(task =>
-          ['pending', 'queued', 'running', 'success'].includes(task.status)
-        ).length);
-        const allVisibleTasksSelected = computed(() =>
-          tasks.value.length > 0 && tasks.value.every(task => selectedTaskIds.has(task.id))
-        );
-        const taskStatusLabel = (status) => ({
-          success: '已接受', pending: '排队中', queued: '排队中', running: '处理中',
-          superseded: '已更换资源（旧文件保留）', failed: '失败', released: '已解除保护', skipped: '已跳过', dry_run: '历史模拟'
-        })[status] || status;
-
-        const settings = ref({});
-        const settingsLoaded = ref(false);
-        const settingsLoading = ref(false);
-        const networkTest = reactive({ testing: false, result: null });
-        const mcpInfo = ref(null);
-        const mcpLoading = ref(false);
-        const mcpClientTab = ref('codex');
-        const showMcpDoc = ref(false);
-        const mcpTestStatus = reactive({ testing: false, message: '', success: null });
-        const accountInfo = ref({ username: '', credential_source: 'environment' });
-        const accountForm = reactive({
-          new_username: '',
-          current_password: '',
-          new_password: '',
-          confirm_password: ''
-        });
-        const accountSaving = ref(false);
-        const logs = ref([]);
-        const includeLegacyLogs = ref(false);
         const actionLoading = ref(false);
         const toasts = ref([]);
 
@@ -1481,86 +1197,47 @@
           preview_name: '',
           preview_error: ''
         });
-        const leftoverReview = reactive({
-          show: false,
-          loading: false,
-          saving: false,
-          code: '',
-          resource_id: 0,
-          title: '',
-          source_folder: '',
-          candidates: [],
-          selected_ids: [],
-          target_code: '',
-          warning: '',
-          preview_path: '',
-          preview_name: '',
-          preview_error: ''
+        const {
+          leftoverReview,
+          sharedResourceReview,
+          sharedSourceKey,
+          sharedRefreshSources,
+          applySharedScanEvidence,
+          sharedCandidateKey,
+          sharedCandidateGroup,
+          sharedSelectedCandidates,
+          sharedCandidateValid,
+          sharedCandidateDisabled,
+          sharedConfirmationReady,
+          closeLeftoverReview,
+          leftoverResourceQuery,
+          leftoverPreviewUrl,
+          openLeftoverPreview,
+          handleLeftoverPreviewError,
+          openCollectionLeftovers,
+          closeSharedResource,
+          sharedResourceDialogKey,
+          openSharedResource,
+          refreshSharedCandidateSource,
+          openSharedCandidateSource,
+          toggleSharedCandidate,
+          moveSharedCandidate,
+          sharedCandidatePreviewUrl,
+          openSharedPreview,
+          handleSharedPreviewError,
+          confirmSharedCandidates,
+          toggleLeftoverCandidate,
+          assignCollectionLeftovers,
+          publishAssignedCollectionLeftovers,
+          ignoreCollectionLeftover,
+        } = _cnmuseModules.createSharedResourcesModule({
+          activeActionMenu,
+          videos,
+          trapResourceDialogFocus: (...args) => trapResourceDialogFocus(...args),
+          noteQueuedJob: (...args) => noteQueuedJob(...args),
+          bumpWorkbenchRevision: () => { workbenchRevision.value++; },
+          showToast: (...args) => showToast(...args),
         });
-        const sharedResourceReview = reactive({
-          show: false,
-          mode: 'current',
-          groupSelected: 0,
-          loading: false,
-          refreshing_source: '',
-          saving: false,
-          code: '',
-          title: '',
-          message: '',
-          warning: '',
-          error: '',
-          selected_keys: [],
-          preview_key: '',
-          preview_error: '',
-          related_videos: [],
-          same_title_in_library: [],
-          source_reads: {},
-          candidates: []
-        });
-        const sharedSourceKey = source => JSON.stringify([source?.code, source?.resource_id ?? 0]);
-        const sharedRefreshSources = computed(() => sharedResourceReview.related_videos
-          .filter(source => source?.has_staging === true && typeof source.code === 'string' && source.code.trim()
-            && Number.isSafeInteger(source.resource_id ?? 0) && (source.resource_id ?? 0) >= 0)
-          .map(source => ({...source, scan_result: sharedResourceReview.source_reads[sharedSourceKey(source)] || null})));
-        const applySharedScanEvidence = candidates => {
-          const sourceReads = {...sharedResourceReview.source_reads};
-          const scannedPaths = new Map(Object.entries(sourceReads)
-            .filter(([, result]) => Array.isArray(result.scanned_candidate_paths))
-            .map(([key, result]) => {
-              sourceReads[key] = {...result, missing_count: 0};
-              return [key, new Set(result.scanned_candidate_paths)];
-            }));
-          const checked = candidates.map(item => {
-            const key = sharedSourceKey({code: item.source_code, resource_id: item.resource_id ?? 0});
-            if (!scannedPaths.has(key) || scannedPaths.get(key).has(item.candidate_path)) return item;
-            sourceReads[key].missing_count++;
-            return {...item, eligible: false,
-              blocked_reason: '本次暂存目录未读到该文件，这是历史记录，请重新核查来源'};
-          });
-          sharedResourceReview.source_reads = sourceReads;
-          return checked;
-        };
-        const sharedCandidateKey = item => JSON.stringify([item?.source_code, Number(item?.resource_id || 0), Number(item?.id)]);
-        const sharedCandidateGroup = item => JSON.stringify([item?.source_code, Number(item?.resource_id || 0)]);
-        const sharedSelectedCandidates = computed(() => sharedResourceReview.selected_keys
-          .map(key => sharedResourceReview.candidates.find(item => sharedCandidateKey(item) === key)).filter(Boolean));
-        const sharedCandidateValid = item => Boolean(item && item.eligible === true
-          && typeof item.source_code === 'string' && item.source_code.trim()
-          && Number.isSafeInteger(item.id) && item.id > 0
-          && Number.isSafeInteger(item.resource_id ?? 0) && (item.resource_id ?? 0) >= 0
-          && typeof item.review_revision === 'string' && /^[a-f0-9]{64}$/.test(item.review_revision)
-          && ['pending_review', 'assigned_pending'].includes(item.state)
-          && (!item.assigned_code || item.assigned_code === sharedResourceReview.code));
-        const sharedCandidateDisabled = item => sharedResourceReview.loading || sharedResourceReview.saving
-          || !sharedCandidateValid(item) || Boolean(sharedSelectedCandidates.value.length
-            && sharedCandidateGroup(item) !== sharedCandidateGroup(sharedSelectedCandidates.value[0]));
-        const sharedConfirmationReady = computed(() => !sharedResourceReview.loading && !sharedResourceReview.saving
-          && sharedSelectedCandidates.value.length > 0 && sharedSelectedCandidates.value.length <= 50
-          && sharedSelectedCandidates.value.length === sharedResourceReview.selected_keys.length
-          && new Set(sharedResourceReview.selected_keys).size === sharedResourceReview.selected_keys.length
-          && sharedSelectedCandidates.value.every(item => sharedCandidateValid(item)
-            && sharedCandidateGroup(item) === sharedCandidateGroup(sharedSelectedCandidates.value[0])
-            && item.review_revision === sharedSelectedCandidates.value[0].review_revision));
         const collectionReviewSelectionReady = computed(() => {
           if (collectionReview.mode === 'collection') return true;
           if (collectionReview.mode === 'multipart') return collectionReview.selected_paths.length >= (collectionReview.review_scope === 'supplement' ? 1 : 2);
@@ -1580,984 +1257,139 @@
           { value: 'awaiting_emby', label: '待入库', desc: '刮削完成，等待 Emby 媒体库确认', icon: 'ph-film-strip', tone: 'purple' },
           { value: 'in_emby', label: '已入库', desc: '已人工确认在 Emby 中可见', icon: 'ph-check-circle', tone: 'emerald' }
         ];
-        const isSupportedResourceLink = (value) => {
-          const raw = String(value || '');
-          if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) return false;
-          const link = raw.trim();
-          if (!link || link.length > 4096) return false;
-          // Decode escapes for validation while preserving literal + and & in
-          // ED2K names; URLSearchParams also handles incomplete escapes safely.
-          const decodeEscapes = text => new URLSearchParams('link=' + text.replace(/&/g, '%26').replace(/\+/g, '%2B')).get('link');
-          const decoded = decodeEscapes(link);
-          if (/[\u0000-\u001f\u007f-\u009f]/.test(decoded)
-            || (decoded.match(/(?:magnet:|ed2k:\/\/)/gi) || []).length !== 1) return false;
-          if (/^ed2k:\/\/\|file\|/i.test(link)) {
-            const fields = link.split('|');
-            if (fields.length < 6 || !decodeEscapes(fields[2]).trim() || !/^\d+$/.test(fields[3])
-              || !/[1-9]/.test(fields[3]) || !/^[a-f0-9]{32}$/i.test(fields[4])) return false;
-            const tail = fields.slice(5), ending = tail.indexOf('/');
-            if (ending < 0 || !tail.slice(0, ending).every(field => /^[a-z][a-z0-9_-]*=.+$/i.test(field))) return false;
-            const sources = tail.slice(ending + 1);
-            return !sources.length || (sources.length === 2 && sources[1] === '/'
-              && /^sources(?:@[0-9]{8})?,[^|]+$/i.test(sources[0]));
-          }
-          if (!/^magnet:\?/i.test(link) || /\s/.test(link)) return false;
-          const params = new URLSearchParams(link.slice(link.indexOf('?') + 1));
-          return [...params].some(([key, value]) => key.toLowerCase() === 'xt'
-            && /^urn:btih:(?:[a-f0-9]{40}|[a-z2-7]{32})$/i.test(value));
-        };
-        const resourceReplacement = reactive({show: false, loading: false, saving: false,
-          video: null, context: null, magnet: '', confirmed: false, error: ''});
-        const workbenchPreview = reactive({show: false, video: null});
-        const openWorkbenchPreview = async video => {
-          clearPrimaryResourcePreview();
-          Object.assign(workbenchPreview, {show: true, video});
-          await Vue.nextTick();
-          document.getElementById('workbench-resource-preview-dialog')?.focus();
-        };
-        const closeWorkbenchPreview = () => {
-          clearPrimaryResourcePreview(); workbenchPreview.show = false;
-        };
-        const workbenchPreviewKey = event => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeWorkbenchPreview(); }
-          if (event.key === 'Tab') trapResourceDialogFocus(event);
-        };
-        const primaryResourcePreview = reactive({owner: '', code: '', loading: false, loaded: false,
-          revision: '', candidates: [], warnings: [], message: '', error: '',
-          candidate_id: '', preview_name: '', preview_error: ''});
-        let primaryPreviewRequest = 0;
-        let primaryPreviewController = null;
-        const primaryPreviewVideo = (owner) => owner === 'workbench' && workbenchPreview.show ? workbenchPreview.video
-          : owner === 'source' && sourceResources.show ? sourceResources.video
-          : owner === 'replacement' && resourceReplacement.show ? resourceReplacement.video
-          : owner === 'publication' && supplementPublication.show ? supplementPublication.video
-          : owner === 'review' && collectionReview.show && collectionReview.review_scope === 'supplement'
-            ? {code: collectionReview.code} : null;
-        const clearPrimaryResourcePlayer = () => {
-          const player = document.getElementById('primary-resource-preview-' + primaryResourcePreview.owner);
-          if (player) { player.pause?.(); player.removeAttribute?.('src'); player.load?.(); }
-          Object.assign(primaryResourcePreview, {candidate_id: '', preview_name: '', preview_error: ''});
-        };
-        const clearPrimaryResourcePreview = () => {
-          primaryPreviewRequest++;
-          primaryPreviewController?.abort();
-          primaryPreviewController = null;
-          clearPrimaryResourcePlayer();
-          Object.assign(primaryResourcePreview, {owner: '', code: '', loading: false, loaded: false,
-            revision: '', candidates: [], warnings: [], message: '', error: ''});
-        };
-        const loadPrimaryResourcePreview = async (owner) => {
-          const video = primaryPreviewVideo(owner);
-          if (!video?.code || (primaryResourcePreview.owner === owner && primaryResourcePreview.loading)) return;
-          clearPrimaryResourcePreview();
-          const request = primaryPreviewRequest, code = video.code;
-          const controller = new AbortController();
-          primaryPreviewController = controller;
-          Object.assign(primaryResourcePreview, {owner, code, loading: true});
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/primary-resource', {signal: controller.signal});
-            const data = await res.json();
-            if (request !== primaryPreviewRequest || primaryPreviewVideo(owner)?.code !== code) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '原主资源读取失败');
-            Object.assign(primaryResourcePreview, {loaded: true, revision: data.revision || '',
-              candidates: data.candidates || [], warnings: data.warnings || [], message: data.message || ''});
-          } catch (error) {
-            if (request === primaryPreviewRequest && primaryPreviewVideo(owner)?.code === code && error.name !== 'AbortError') {
-              primaryResourcePreview.error = error.message || '原主资源读取失败，请重试';
-            }
-          } finally {
-            if (request === primaryPreviewRequest) { primaryResourcePreview.loading = false; primaryPreviewController = null; }
-          }
-        };
-        const primaryResourcePreviewUrl = (owner) => {
-          const state = primaryResourcePreview;
-          if (state.owner !== owner || primaryPreviewVideo(owner)?.code !== state.code || !state.revision
-            || !state.candidates.some(candidate => candidate.id === state.candidate_id)) return '';
-          return '/api/videos/' + encodeURIComponent(state.code) + '/primary-resource/preview?candidate_id='
-            + encodeURIComponent(state.candidate_id) + '&revision=' + encodeURIComponent(state.revision);
-        };
-        const openPrimaryResourcePreview = (owner, candidate) => {
-          const state = primaryResourcePreview;
-          if (state.loading || state.owner !== owner || primaryPreviewVideo(owner)?.code !== state.code
-            || !state.candidates.some(item => item.id === candidate?.id)) return;
-          const same = state.candidate_id === candidate.id;
-          clearPrimaryResourcePlayer();
-          if (!same) Object.assign(state, {candidate_id: candidate.id, preview_name: candidate.name || candidate.path});
-        };
-        const handlePrimaryResourcePreviewError = (owner, event) => {
-          const state = primaryResourcePreview, data = event?.currentTarget?.dataset;
-          if (!primaryResourcePreviewUrl(owner) || (data && (data.previewOwner !== owner || data.previewCandidate !== state.candidate_id))) return;
-          state.preview_error = '浏览器暂时无法播放，可单独打开播放或在 CD2 核查原主资源。';
-        };
-        let replacementReturnFocus = null;
-        let replacementRequest = 0;
-        const closeResourceReplacement = () => {
-          if (resourceReplacement.saving) return;
-          replacementRequest++;
-          clearPrimaryResourcePreview();
-          resourceReplacement.show = false;
-          replacementReturnFocus?.focus();
-        };
-        const replacementDialogKey = (event) => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeResourceReplacement(); }
-          if (event.key !== 'Tab') return;
-          trapResourceDialogFocus(event);
-        };
-        const openResourceReplacement = async (video) => {
-          clearPrimaryResourcePreview();
-          replacementReturnFocus = document.activeElement;
-          const request = ++replacementRequest;
-          Object.assign(resourceReplacement, {show: true, loading: true, saving: false,
-            video, context: null, magnet: '', confirmed: false, error: ''});
-          activeActionMenu.value = null;
-          await Vue.nextTick();
-          document.getElementById('resource-replacement-dialog')?.focus();
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(video.code) + '/resource-replacement');
-            const data = await res.json();
-            if (request !== replacementRequest) return;
-            if (!res.ok) throw new Error(data.detail || '暂时无法更换资源');
-            resourceReplacement.context = data;
-          } catch (error) {
-            if (request === replacementRequest) resourceReplacement.error = error.message || '核查失败，请重新打开';
-          } finally {
-            if (request === replacementRequest) resourceReplacement.loading = false;
-          }
-        };
-        const saveResourceReplacement = async () => {
-          const form = resourceReplacement;
-          if (form.saving || !form.context || !form.confirmed) return;
-          const magnet = form.magnet.trim();
-          if (!isSupportedResourceLink(form.magnet)) {
-            form.error = '请填写有效的单条 Magnet（BTIH）或 ed2k 文件链接'; return;
-          }
-          form.saving = true; form.error = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(form.video.code) + '/resource-replacement', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({magnet, revision: form.context.revision, confirmed: form.confirmed})
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || '更换失败');
-            noteQueuedJob(data, 'push_video', {code: form.video.code});
+        const {
+          trapResourceDialogFocus,
+          resourceReplacement,
+          workbenchPreview,
+          openWorkbenchPreview,
+          closeWorkbenchPreview,
+          workbenchPreviewKey,
+          primaryResourcePreview,
+          clearPrimaryResourcePlayer,
+          clearPrimaryResourcePreview,
+          loadPrimaryResourcePreview,
+          primaryResourcePreviewUrl,
+          openPrimaryResourcePreview,
+          handlePrimaryResourcePreviewError,
+          closeResourceReplacement,
+          replacementDialogKey,
+          openResourceReplacement,
+          saveResourceReplacement,
+          videoMagnetEditor,
+          openVideoMagnetEditor,
+          saveVideoMagnet,
+          sourceResources,
+          bumpSourceResourceRequest,
+          sourceResourceStatus,
+          sourceResourceCheckFailed,
+          sourceFreshness,
+          sourceFreshnessMessage,
+          sourceLastCheckedLabel,
+          sourcePrimaryPresence,
+          sourceSupplementDecisionLabel,
+          sourceSupplementPendingCount,
+          applySourceReview,
+          canTransferSourceSupplements,
+          sourceTransferNotice,
+          sourceSupplementWorkflow,
+          keepSourcePrimary,
+          clearSourceSupplementPreview,
+          sourceSupplementCandidate,
+          sourceSupplementPreviewUrl,
+          openSourceSupplementPreview,
+          handleSourceSupplementPreviewError,
+          closeSourceResources,
+          sourceResourceKey,
+          loadSourceResources,
+          openSourceResources,
+          changeSourceResource,
+          reviewSourceResources,
+          reviewSourceSupplement,
+          applySupplementSnapshot,
+          resolveSourceSupplementReview,
+          continueSourceSupplementPublication,
+          inspectSourceSupplements,
+          saveSourceSupplement,
+        } = _cnmuseModules.createSourceResourcesModule({
+          collectionReview,
+          activeActionMenu,
+          getSupplementPublication: () => supplementPublication,
+          closeSupplementPublication: (...args) => closeSupplementPublication(...args),
+          openSupplementPublication: (...args) => openSupplementPublication(...args),
+          bumpCollectionReviewRequest: () => ++collectionReviewRequest,
+          getCollectionReviewRequest: () => collectionReviewRequest,
+          clearCollectionPreview: (...args) => clearCollectionPreview(...args),
+          closeCollectionReview: (...args) => closeCollectionReview(...args),
+          openCollectionReview: (...args) => openCollectionReview(...args),
+          noteQueuedJob: (...args) => noteQueuedJob(...args),
+          bumpWorkbenchRevision: () => { workbenchRevision.value++; },
+          showToast: (...args) => showToast(...args),
+          fetchStats: (...args) => fetchStats(...args),
+          fetchVideos: () => fetchVideos(videoFilter.page),
+          fetchNotifications: (...args) => fetchNotifications(...args),
+          refreshAfterReplacement: () => {
+            fetchVideos(videoFilter.page);
+            fetchTasks(taskFilter.page);
+            fetchStats();
+          },
+        });
+
+        const {
+          supplementPublication,
+          supplementPublicationStateLabel,
+          supplementPublicationCanConfirm,
+          supplementPublicationKind,
+          supplementPublicationKindLabel,
+          supplementPublicationKey,
+          supplementPublicationFileKey,
+          supplementPublicationIncorporatedKeys,
+          supplementPublicationReviewedCandidates,
+          supplementPublicationCandidates,
+          supplementPublicationIncorporatedFiles,
+          supplementPublicationPrimaryCandidates,
+          supplementPublicationCandidate,
+          supplementPublicationRef,
+          supplementPublicationPlanCurrent,
+          supplementPublicationHasActivePlan,
+          supplementPublicationCanEditSelection,
+          supplementPublicationCanStartNewPlan,
+          supplementPublicationSelectionReady,
+          clearSupplementPublicationPlayer,
+          invalidateSupplementPublicationPlan,
+          isSupplementPublicationSelected,
+          toggleSupplementPublicationFile,
+          setSupplementPublicationOption,
+          setSupplementPublicationPart,
+          moveSupplementPublicationFile,
+          supplementPublicationFileName,
+          supplementPublicationFileSource,
+          supplementPublicationPreviewUrl,
+          openSupplementPublicationPreview,
+          handleSupplementPublicationPreviewError,
+          closeSupplementPublication,
+          supplementPublicationDialogKey,
+          loadSupplementPublications,
+          openSupplementPublication,
+          prepareSupplementPublication,
+          viewSupplementPublication,
+          startNewSupplementPublicationPlan,
+          confirmSupplementPublication,
+          disposeSupplementPublication,
+        } = _cnmuseModules.createSupplementPublicationModule({
+          sourceResources,
+          bumpSourceResourceRequest,
+          clearSourceSupplementPreview,
+          clearPrimaryResourcePreview,
+          trapResourceDialogFocus,
+          noteQueuedJob: (...args) => noteQueuedJob(...args),
+          showToast: (...args) => showToast(...args),
+          refreshAfterPublicationConfirm: () => {
             workbenchRevision.value++;
-            showToast('已更换并排队转存；旧文件保留，使用新暂存目录', 'success');
-            form.saving = false; closeResourceReplacement();
-            fetchVideos(videoFilter.page); fetchTasks(taskFilter.page); fetchStats();
-          } catch (error) {
-            form.error = error.message || '更换失败，请核查后重试';
-          } finally { form.saving = false; }
-        };
-
-        const videoMagnetEditor = reactive({ show: false, saving: false, video: null, magnet: '', error: '' });
-
-        const sourceResources = reactive({show: false, loading: false, saving: false, video: null, resources: [], batch: null, check: null, source_review: null, confirm_source_change: false, supplements: null, supplementForms: {}, error: '',
-          notice: '', publication_retry_batch: 0, publication_member: 0,
-          preview_member: 0, preview_path: '', preview_name: '', preview_error: ''});
-        let sourceResourceRequest = 0;
-        let sourceResourceFocus = null;
-        const sourceResourceStatus = (status) => ({unsubmitted: '未提交', pending: '提交中', queued: '排队中', running: '提交中', success: 'CD2 已接受', rejected: 'CD2 拒绝', uncertain: '结果待核查', failed: '提交失败', shared: '其他影片已提交', invalid: '磁链无效', released: '已解除保护', superseded: '旧资源'})[status] || status;
-        const sourceResourceCheckFailed = computed(() => Number(sourceResources.check?.failures) > 0
-          || ['network_error', 'invalid_page'].includes(sourceResources.check?.state));
-        const sourceFreshness = computed(() => {
-          const freshness = sourceResources.source_review?.source_freshness;
-          if (['fresh', 'expired', 'missing', 'invalid_time'].includes(freshness?.status)) return freshness;
-          const lastChecked = sourceResources.check?.last_checked_at || null;
-          const checked = lastChecked ? Date.parse(lastChecked) : NaN;
-          const age = Date.now() - checked;
-          return {status: !lastChecked ? 'missing' : !Number.isFinite(checked) || age < -300000 ? 'invalid_time'
-            : age > 86400000 ? 'expired' : 'unverified', last_checked_at: lastChecked,
-            expires_at: Number.isFinite(checked) ? new Date(checked + 86400000).toISOString() : null, ttl_hours: 24};
-        });
-        const sourceFreshnessMessage = computed(() => ({
-          expired: '源页核查已过期，当前显示上次保存的来源记录。',
-          missing: '尚无有效源页核查记录，当前来源状态尚未确认。',
-          invalid_time: '源页核查时间无效，当前来源状态尚未确认。',
-          unverified: '源页核查时效尚未确认，当前显示已存来源记录。',
-        })[sourceFreshness.value.status] || '');
-        const sourceLastCheckedLabel = computed(() => {
-          const checked = sourceFreshness.value.last_checked_at;
-          return checked && Number.isFinite(Date.parse(checked)) ? formatTime(checked) : '尚无有效时间记录';
-        });
-        const sourcePrimaryPresence = computed(() => {
-          const review = sourceResources.source_review;
-          if (['present', 'not_listed', 'unknown'].includes(review?.primary_presence)
-            && typeof review.primary_presence_message === 'string'
-            && (review.primary_presence === 'present' || review.primary_presence_message.trim())) {
-            return {status: review.primary_presence, message: review.primary_presence_message};
-          }
-          return {status: 'unknown', message: '当前源页与原主链接的关系尚未核验，原入库版本保留。'};
-        });
-        const sourceSupplementDecisionLabel = decision => ({pending: '待审核', alternative: '同作版本 / 花絮', parts: '连续分段',
-          collection: '合集', duplicate: '与原片重复', unrelated: '其他作品', deferred: '暂缓确认'})[decision] || '待审核';
-        const sourceSupplementPendingCount = computed(() => (sourceResources.supplements?.resources || [])
-          .filter(item => !item.decision || item.decision === 'pending').length);
-        const applySourceReview = (data) => {
-          const review = data.source_review || data.supplements?.source_review || null;
-          if (sourceResources.source_review?.source_revision !== review?.source_revision) sourceResources.confirm_source_change = false;
-          sourceResources.source_review = review;
-        };
-        const canTransferSourceSupplements = computed(() => {
-          const review = sourceResources.source_review;
-          if (typeof review?.source_revision !== 'string' || !/^[0-9a-f]{64}$/.test(review.source_revision)
-            || sourceResourceCheckFailed.value || review.source_freshness?.status !== 'fresh'
-            || !['ok', 'magnet_conflict'].includes(sourceResources.check?.state)) return false;
-          return review.can_transfer === true || (review.requires_source_change_confirmation === true
-            && review.can_confirm_source_change === true && sourceResources.confirm_source_change === true);
-        });
-        const sourceTransferNotice = computed(() => {
-          const supplements = sourceResources.supplements;
-          const available = Number(supplements?.available_count) > 0;
-          const rejected = Number(supplements?.rejected_count) > 0;
-          if ((!available && !rejected) || canTransferSourceSupplements.value) return null;
-          const review = sourceResources.source_review;
-          const confirmation = review?.transfer_blocked_code === 'source_change_confirmation_required'
-            || (review?.requires_source_change_confirmation && review.can_confirm_source_change && sourceFreshness.value.status === 'fresh'
-              && !sourceResourceCheckFailed.value);
-          return {label: available ? (rejected ? '仅新增转存与重试受限' : '仅新增转存受限') : '仅补充重试受限',
-            reason: review?.blocked_reason || (confirmation ? '请核对并确认当前新链接后再提交。' : '请先重新读取源站，核对当前链接后再提交。'),
-            recheck: !confirmation};
-        });
-        const sourceSupplementWorkflow = computed(() => {
-          const video = sourceResources.video;
-          if (Number(video?.publication_review_count) > 0) return {kind: 'publication_review', message: '已有补充发布结果待核查，请查看发布记录。'};
-          if (Number(video?.publication_pending_count) > 0 || Number(video?.publication_awaiting_emby_count) > 0)
-            return {kind: 'publication_progress', message: '已有补充发布正在处理或等待入库核验，可查看发布进度。'};
-          const supplements = sourceResources.supplements;
-          if (!supplements?.batch) return null;
-          if (supplements.batch.state === 'review' && sourceSupplementPendingCount.value)
-            return {kind: 'review', message: '已有补充资源可继续核查与审核；源页有效期仅影响新的转存提交。'};
-          if (supplements.batch.state === 'reviewed') {
-            const eligible = supplements.resources?.some(item => ['success', 'uncertain'].includes(item.status)
-              && ['alternative', 'parts'].includes(item.decision) && item.selected_paths?.length);
-            return {kind: 'reviewed', message: eligible ? '已有补充资源已审核，可继续确认发布文件。'
-              : '本批内容已审核，文件继续保留；可查看历史批次与发布记录。'};
-          }
-          return {kind: 'decided', message: '本批判断已齐，可继续确认审核与发布文件。'};
-        });
-        const keepSourcePrimary = async () => {
-          const review = sourceResources.source_review;
-          if (!sourceResources.show || sourceResources.loading || sourceResources.saving || !review?.can_keep_primary || !review.source_revision) return;
-          const request = ++sourceResourceRequest;
-          const code = sourceResources.video.code;
-          sourceResources.saving = true; sourceResources.error = ''; sourceResources.notice = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources/source-decision', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({source_revision: review.source_revision, decision: 'keep_primary'})
-            });
-            const data = await res.json();
-            if (request !== sourceResourceRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '来源核对未保存');
-            sourceResources.resources = data.resources || [];
-            sourceResources.batch = data.batch || null;
-            sourceResources.check = data.source_check || null;
-            sourceResources.supplements = data.supplements || null;
-            applySourceReview(data);
-            sourceResources.notice = '已保留原资源，完成本次来源核对';
-            workbenchRevision.value++;
-            fetchStats(); fetchVideos(videoFilter.page);
-          } catch (error) {
-            if (request === sourceResourceRequest) sourceResources.error = error.message || '来源核对未保存，请刷新后重试';
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.saving = false;
-          }
-        };
-        const clearSourceSupplementPreview = () => {
-          const player = document.getElementById('source-supplement-preview');
-          if (player) {
-            player.pause?.();
-            player.removeAttribute?.('src');
-            player.load?.();
-          }
-          Object.assign(sourceResources, {preview_member: 0, preview_path: '', preview_name: '', preview_error: ''});
-        };
-        const sourceSupplementCandidate = (memberId, path) => {
-          const member = sourceResources.supplements?.resources?.find(item => String(item.id) === String(memberId));
-          return member?.candidates?.find(candidate => candidate.path === path);
-        };
-        const sourceSupplementPreviewUrl = (memberId = sourceResources.preview_member, path = sourceResources.preview_path) => {
-          const reviewing = collectionReview.show && collectionReview.review_scope === 'supplement'
-            && collectionReview.code === sourceResources.video?.code && String(collectionReview.supplement_member_id) === String(memberId)
-            && collectionReview.supplement_revision === sourceResources.supplements?.revision;
-          if ((!sourceResources.show && !reviewing) || !sourceResources.supplements?.revision || !sourceSupplementCandidate(memberId, path)) return '';
-          return '/api/videos/' + encodeURIComponent(sourceResources.video.code)
-            + '/source-resources/supplements/' + encodeURIComponent(memberId) + '/preview?path=' + encodeURIComponent(path)
-            + '&revision=' + encodeURIComponent(sourceResources.supplements.revision);
-        };
-        const openSourceSupplementPreview = (member, candidate) => {
-          if (sourceResources.loading || sourceResources.saving || !sourceSupplementCandidate(member?.id, candidate?.path)) return;
-          const same = sourceResources.preview_member === member.id && sourceResources.preview_path === candidate.path;
-          clearSourceSupplementPreview();
-          if (!same) Object.assign(sourceResources, {preview_member: member.id, preview_path: candidate.path,
-            preview_name: candidate.name || candidate.path});
-        };
-        const handleSourceSupplementPreviewError = (event) => {
-          if (!sourceResources.preview_path) return;
-          const data = event?.currentTarget?.dataset;
-          if (data && (data.previewPath !== sourceResources.preview_path || String(data.previewMember) !== String(sourceResources.preview_member))) return;
-          sourceResources.preview_error = '浏览器无法直接播放该格式，请单独打开播放或在 CD2 核查内容后再确认。';
-        };
-        const closeSourceResources = () => {
-          if (sourceResources.saving) return;
-          sourceResourceRequest++;
-          clearPrimaryResourcePreview();
-          clearSourceSupplementPreview();
-          sourceResources.confirm_source_change = false;
-          sourceResources.show = false;
-          sourceResourceFocus?.focus();
-        };
-        const trapResourceDialogFocus = event => {
-          const nodes = [...event.currentTarget.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,video[controls]')]
-            .filter(node => {
-              if (node.tabIndex < 0 || !node.getClientRects().length || node.hidden || node.getAttribute?.('aria-hidden') === 'true') return false;
-              // Closed details can retain layout rectangles for their hidden controls.
-              for (let parent = node.parentElement; parent && parent !== event.currentTarget; parent = parent.parentElement) {
-                if (parent.hidden || parent.getAttribute?.('aria-hidden') === 'true') return false;
-                if (parent.tagName === 'DETAILS' && !parent.open && !parent.querySelector(':scope > summary')?.contains(node)) return false;
-              }
-              return true;
-            });
-          const first = nodes[0], last = nodes[nodes.length - 1];
-          if (!first) { event.preventDefault(); return; }
-          if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
-          else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-        };
-        const sourceResourceKey = (event) => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeSourceResources(); return; }
-          if (event.key === 'Tab') trapResourceDialogFocus(event);
-        };
-        const loadSourceResources = async () => {
-          if (!sourceResources.show || sourceResources.loading || sourceResources.saving) return;
-          clearPrimaryResourcePreview();
-          clearSourceSupplementPreview();
-          const request = ++sourceResourceRequest;
-          const code = sourceResources.video.code;
-          let loaded = false;
-          sourceResources.loading = true; sourceResources.error = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources');
-            const data = await res.json();
-            if (request !== sourceResourceRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '磁链读取失败');
-            sourceResources.resources = data.resources || [];
-            sourceResources.batch = data.batch || null;
-            sourceResources.check = data.source_check || null;
-            sourceResources.supplements = data.supplements || null;
-            applySourceReview(data);
-            sourceResources.video.source_resource_count = data.resource_count;
-            loaded = true;
-          } catch (error) {
-            if (request === sourceResourceRequest) sourceResources.error = error.message;
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.loading = false;
-          }
-          if (loaded && request === sourceResourceRequest && sourceResources.supplements?.batch) await inspectSourceSupplements();
-        };
-        const openSourceResources = async (video) => {
-          if (supplementPublication.show && !supplementPublication.saving) closeSupplementPublication(false);
-          clearPrimaryResourcePreview();
-          if (collectionReview.show && collectionReview.review_scope === 'supplement') {
-            collectionReviewRequest++;
-            clearCollectionPreview();
-            collectionReview.show = false;
-            collectionReview.saving = false;
-          }
-          clearSourceSupplementPreview();
-          sourceResourceFocus = document.activeElement;
-          sourceResourceRequest++;
-          Object.assign(sourceResources, {show: true, loading: false, saving: false, video, resources: [], batch: null, check: null, source_review: null, confirm_source_change: false, supplements: null, supplementForms: {}, error: '', notice: '', publication_retry_batch: 0, publication_member: 0});
-          activeActionMenu.value = null;
-          await Vue.nextTick();
-          document.getElementById('source-resources-dialog')?.focus();
-          await loadSourceResources();
-        };
-        const changeSourceResource = async (action, resource = null) => {
-          if (sourceResources.loading || sourceResources.saving) return;
-          const supplementAction = ['supplements', 'retry_supplements'].includes(action);
-          if (supplementAction && !canTransferSourceSupplements.value) {
-            sourceResources.error = sourceResources.source_review?.blocked_reason || '请先核查源页变化并确认当前新链接'; return;
-          }
-          if (action === 'refresh') clearPrimaryResourcePreview();
-          const supplementPayload = action === 'retry_supplements' ? {retry_rejected: true} : {};
-          if (supplementAction && sourceResources.source_review?.source_revision) {
-            supplementPayload.source_revision = sourceResources.source_review.source_revision;
-            if (sourceResources.source_review.requires_source_change_confirmation) supplementPayload.confirm_source_change = true;
-          }
-          sourceResources.saving = true; sourceResources.error = '';
-          const request = ++sourceResourceRequest;
-          const code = sourceResources.video.code;
-          try {
-            const suffix = action === 'include' ? '/' + resource.id : '/' + (action === 'retry_supplements' ? 'supplements' : action);
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources' + suffix, {
-              method: action === 'include' ? 'PATCH' : 'POST', headers: {'Content-Type': 'application/json'},
-              ...(action === 'include' ? {body: JSON.stringify({included: !resource.included})} : supplementAction && Object.keys(supplementPayload).length ? {body: JSON.stringify(supplementPayload)} : {})
-            });
-            const data = await res.json();
-            if (request !== sourceResourceRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '操作失败');
-            if (action === 'include') { sourceResources.resources = data.resources || []; sourceResources.batch = data.batch; }
-            else {
-              noteQueuedJob(data, action === 'refresh' ? 'refresh_source_resources' : (['supplements','retry_supplements'].includes(action) ? 'push_source_supplements' : 'push_source_resources'), {code});
-              showToast(data.message, 'success');
-            }
-          } catch (error) {
-            if (request === sourceResourceRequest) sourceResources.error = error.message;
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.saving = false;
-          }
-        };
-        const reviewSourceResources = () => {
-          const video = {...sourceResources.video, mdc_status: 'collection_review'};
-          closeSourceResources();
-          openCollectionReview(video);
-        };
-        const reviewSourceSupplement = async (item) => {
-          if (!sourceResources.show || sourceResources.loading || sourceResources.saving) return;
-          const member = sourceResources.supplements?.resources?.find(candidate => candidate.id === item?.id);
-          if (!member?.candidates?.length) { sourceResources.error = '尚未确认视频落盘，请先核查候选'; return; }
-          const form = sourceResources.supplementForms[member.id] || member;
-          clearPrimaryResourcePreview();
-          clearSourceSupplementPreview();
-          sourceResourceRequest++;
-          collectionReviewRequest++;
-          const paths = new Set(member.candidates.map(candidate => candidate.path));
-          const selected = (form.selected_paths || []).filter(path => paths.has(path));
-          Object.assign(collectionReview, {show: true, loading: false, saving: false, review_scope: 'supplement',
-            supplement_member_id: member.id, supplement_revision: sourceResources.supplements.revision,
-            supplement_readonly: sourceResources.supplements.batch?.state !== 'review', supplement_note: form.note || '', error: '',
-            code: sourceResources.video.code, title: sourceResources.video.title,
-            source_folder: member.staging_folder || '', target_folder: '', collection_folder: '',
-            candidates: member.candidates.map(candidate => ({...candidate})), candidate_count: member.candidates.length,
-            duplicate_candidates: 0, resources: [], resources_ready: true, resource_warnings: [],
-            selected_path: selected.length === 1 ? selected[0] : (member.candidates.length === 1 ? member.candidates[0].path : ''),
-            selected_paths: selected.length ? selected : member.candidates.map(candidate => candidate.path),
-            mode: form.decision === 'parts' ? 'multipart' : form.decision === 'collection' ? 'collection' : 'single',
-            mode_touched: form.decision !== 'pending', preview_path: '', preview_name: '', preview_error: ''});
-          sourceResources.show = false;
-          await Vue.nextTick();
-          document.getElementById('collection-review-dialog')?.focus();
-        };
-        const applySupplementSnapshot = (data, preserveCandidates = true) => {
-          const previous = new Map((sourceResources.supplements?.resources || []).map(item => [item.id, item.candidates || []]));
-          sourceResources.supplements = {...data, resources: (data.resources || []).map(item => ({...item,
-            candidates: preserveCandidates ? previous.get(item.id) || item.candidates || [] : item.candidates || []}))};
-          applySourceReview(data);
-          if (data.source_check) sourceResources.check = data.source_check;
-          for (const item of sourceResources.supplements.resources) {
-            sourceResources.supplementForms[item.id] = {decision: item.decision || 'pending', note: item.note || '',
-              selected_paths: [...(item.selected_paths || [])]};
-          }
-        };
-        const resolveSourceSupplementReview = async (action, continueToPublication = false) => {
-          if (collectionReview.saving || collectionReview.supplement_readonly) return;
-          const code = collectionReview.code, memberId = collectionReview.supplement_member_id;
-          const revision = collectionReview.supplement_revision, sourceRequest = sourceResourceRequest;
-          const member = sourceResources.supplements?.resources?.find(item => item.id === memberId);
-          if (sourceResources.video?.code !== code || sourceResources.supplements?.revision !== revision || !member) {
-            collectionReview.error = '补充资源状态已变化，请返回刷新后确认'; return;
-          }
-          const paths = action === 'single' ? [collectionReview.selected_path]
-            : action === 'multipart' ? [...collectionReview.selected_paths] : action === 'collection' ? member.candidates.map(item => item.path) : [];
-          if (!paths.length || paths.some(path => !sourceSupplementCandidate(memberId, path))) {
-            collectionReview.error = '请先选择当前补充资源的视频'; return;
-          }
-          const request = ++collectionReviewRequest;
-          collectionReview.saving = true; collectionReview.error = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources/supplements/' + encodeURIComponent(memberId), {
-              method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({revision,
-                decision: action === 'single' ? 'alternative' : action === 'multipart' ? 'parts' : 'collection',
-                selected_paths: paths, note: collectionReview.supplement_note})
-            });
-            const data = await res.json();
-            if (request !== collectionReviewRequest || sourceRequest !== sourceResourceRequest || sourceResources.video?.code !== code) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '补充内容判断保存失败');
-            applySupplementSnapshot(data);
-            sourceResources.notice = '';
-            collectionReview.saving = false;
-            closeCollectionReview();
-            if (continueToPublication) {
-              sourceResources.notice = '内容判断已保存。';
-              await continueSourceSupplementPublication(memberId);
-              return;
-            }
-            await inspectSourceSupplements();
-            if (sourceResources.video?.code === code) showToast('已保存补充内容判断，文件保留在暂存区，原入库版本保留', 'success');
-          } catch (error) {
-            if (request === collectionReviewRequest && sourceRequest === sourceResourceRequest) collectionReview.error = error.message;
-          } finally {
-            if (request === collectionReviewRequest) collectionReview.saving = false;
-          }
-        };
-
-        const continueSourceSupplementPublication = async (memberId = sourceResources.publication_member) => {
-          if (!sourceResources.show || sourceResources.loading || sourceResources.saving || !sourceResources.supplements?.batch?.id) return;
-          const code = sourceResources.video?.code, batchId = sourceResources.supplements.batch.id;
-          const request = ++sourceResourceRequest;
-          const current = () => request === sourceResourceRequest && sourceResources.show && sourceResources.video?.code === code;
-          sourceResources.saving = true; sourceResources.error = '';
-          sourceResources.publication_member = memberId;
-          try {
-            // A failed finish response may hide a committed review. Read the exact batch before retrying.
-            if (sourceResources.publication_retry_batch === batchId) {
-              const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/supplement-publications?batch_id=' + encodeURIComponent(batchId));
-              const data = await res.json();
-              if (!current()) return;
-              if (!res.ok || !data.success || data.supplements?.batch?.id !== batchId) throw new Error(data.detail || '暂时无法核查本批审核状态，请重试');
-              applySupplementSnapshot(data.supplements, false);
-              sourceResources.publication_retry_batch = 0;
-            }
-            const snapshot = sourceResources.supplements;
-            const pending = snapshot.resources.filter(item => !item.decision || item.decision === 'pending').length;
-            if (pending) {
-              sourceResources.notice = '本批还有 ' + pending + ' 条资源待审核。已保存的判断会保留，请逐条确认后继续发布。';
-              return;
-            }
-            const eligible = snapshot.resources.filter(item => ['success', 'uncertain'].includes(item.status)
-              && ['alternative', 'parts'].includes(item.decision) && item.selected_paths?.length);
-            const preferred = eligible.find(item => item.id === memberId) || eligible.find(item => item.decision === 'parts') || eligible[0];
-            const layout = preferred?.decision === 'parts' ? 'parts' : 'single';
-            const selected = layout === 'parts' ? eligible.filter(item => item.decision === 'parts').flatMap(item =>
-              item.selected_paths.map(path => ({member_id: item.id, path}))) : preferred ? [{member_id: preferred.id, path: preferred.selected_paths[0]}] : [];
-            if (selected.length && (!sourceResources.video.in_emby || sourceResources.video.mdc_status !== 'success')) {
-              sourceResources.notice = '判断已保存。原主资源尚未完成正式入库，请先完成原片入库，再继续发布补充文件。';
-              return;
-            }
-            if (layout === 'parts' && selected.length > 50) {
-              sourceResources.notice = '判断已保存。分段发布每次最多选择 50 个视频，请仅完成审核后在发布页选择本次文件。';
-              return;
-            }
-            if (snapshot.batch.state === 'review') {
-              sourceResources.publication_retry_batch = batchId;
-              const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources/supplements/finish', {
-                method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({revision: snapshot.revision})
-              });
-              const data = await res.json();
-              if (!current()) return;
-              if (!res.ok || !data.success || data.batch?.id !== batchId || data.batch.state !== 'reviewed') throw new Error(data.detail || '尚未确认本批审核完成');
-              applySupplementSnapshot(data);
-              sourceResources.publication_retry_batch = 0;
-              workbenchRevision.value++; fetchNotifications(true); fetchVideos(videoFilter.page);
-            }
-            if (!selected.length) {
-              sourceResources.notice = '本批内容审核已完成。重复、合集、其他作品和暂缓内容不进入补充发布，文件继续保留。';
-              return;
-            }
-            if (sourceResources.supplements.batch.state !== 'reviewed') throw new Error('当前批次尚未完成审核，请刷新后核查');
-            sourceResources.notice = '';
-            sourceResources.saving = false;
-            await openSupplementPublication(sourceResources.video, {batch_id: batchId, selected, layout,
-              ...(layout === 'parts' ? {kind: 'merge_parts'} : {})});
-          } catch (error) {
-            if (current()) sourceResources.error = '内容判断已保存，尚未进入发布：' + (error.message || '请重试') + '。可点击“继续发布已审核文件”重试。';
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.saving = false;
-          }
-        };
-
-        const inspectSourceSupplements = async () => {
-          if (sourceResources.loading || sourceResources.saving) return;
-          clearPrimaryResourcePreview();
-          clearSourceSupplementPreview();
-          const request = ++sourceResourceRequest;
-          const code = sourceResources.video.code;
-          sourceResources.loading = true; sourceResources.error = '';
-          try {
-            const batchId = sourceResources.video?.supplement_review_batch_id;
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources/supplements'
-              + (batchId ? '?batch_id=' + encodeURIComponent(batchId) : ''));
-            const data = await res.json();
-            if (request !== sourceResourceRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '补充资源读取失败');
-            sourceResources.supplements = data;
-            applySourceReview(data);
-            if (data.source_check) sourceResources.check = data.source_check;
-            for (const item of data.resources || []) {
-              sourceResources.supplementForms[item.id] = {decision: item.decision || 'pending', note: item.note || '',
-                selected_paths: item.selected_paths?.length ? [...item.selected_paths] : (item.candidates?.length === 1 ? [item.candidates[0].path] : [])};
-            }
-          } catch (error) {
-            if (request === sourceResourceRequest) sourceResources.error = error.message;
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.loading = false;
-          }
-        };
-        const saveSourceSupplement = async (member = null) => {
-          if (sourceResources.loading || sourceResources.saving) return;
-          const form = member ? sourceResources.supplementForms[member.id] : null;
-          if (member && (!form || form.decision === 'pending')) { sourceResources.error = '请先选择内容分类'; return; }
-          clearSourceSupplementPreview();
-          const request = ++sourceResourceRequest;
-          const code = sourceResources.video.code;
-          sourceResources.saving = true; sourceResources.error = '';
-          try {
-            const revision = sourceResources.supplements.revision;
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/source-resources/supplements/' + (member ? member.id : 'finish'), {
-              method: member ? 'PATCH' : 'POST', headers: {'Content-Type':'application/json'},
-              body: JSON.stringify(member ? {...form, revision} : {revision})
-            });
-            const data = await res.json();
-            if (request !== sourceResourceRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '补充资源确认失败');
-            const candidates = new Map((sourceResources.supplements.resources || []).map(item => [item.id, item.candidates || []]));
-            sourceResources.supplements = {...data, resources: (data.resources || []).map(item => ({...item, candidates: candidates.get(item.id) || []}))};
-            applySourceReview(data);
-            showToast(member ? '已记录内容判断，原影片保留' : '本批内容已确认，补充文件保留', 'success');
-            workbenchRevision.value++;
-            if (!member) {
-              sourceResources.saving = false;
-              closeSourceResources();
-            }
+            fetchVideos(videoFilter.page);
+            fetchTasks(taskFilter.page);
             fetchNotifications(true);
-            fetchVideos(videoFilter.page);
-          } catch (error) {
-            if (request === sourceResourceRequest) sourceResources.error = error.message;
-          } finally {
-            if (request === sourceResourceRequest) sourceResources.saving = false;
-          }
-        };
-
-        const supplementPublication = reactive({show: false, loading: false, saving: false, video: null,
-          batches: [], batch_id: 0, supplements: null, publications: [], selected: [], kind: 'supplement',
-          primary_files: {candidates: [], error: ''}, incorporated_files: [],
-          layout: 'single', plan: null, confirmed: false, error: '', review_seed: null, notice: '',
-          preview_member: 0, preview_path: '', preview_name: '', preview_error: ''});
-        let supplementPublicationRequest = 0;
-        let supplementPublicationController = null;
-        let supplementPublicationFocus = null;
-        const supplementPublicationStateLabel = state => ({draft: '待确认发布', queued: '发布排队中',
-          publishing: '正在发布文件', files_published: '文件已发布，等待 Emby 核验',
-          library_confirmed: 'Emby 已确认入库', needs_review: '结果待核查'})[state] || state;
-        const supplementPublicationCanConfirm = plan => (plan?.state === 'draft' && supplementPublicationPlanCurrent(plan))
-          || plan?.state === 'needs_review' || (plan?.state === 'queued' && !plan.job_id);
-        const supplementPublicationKind = publication => publication?.manifest?.operation === 'merge_parts' || publication?.operation === 'merge_parts'
-          ? 'merge_parts' : typeof publication === 'string' ? publication : publication?.kind;
-        const supplementPublicationKindLabel = publication => ({supplement: '另存补充版本', replace: '替换原版',
-          merge_parts: '原片与补充合并分段'})[supplementPublicationKind(publication)] || '补充发布';
-        const supplementPublicationKey = (memberId, path) => JSON.stringify([memberId, path]);
-        const supplementPublicationFileKey = ref => ref?.primary_id ? JSON.stringify(['primary', ref.primary_id])
-          : supplementPublicationKey(ref?.member_id, ref?.path);
-        const supplementPublicationIncorporatedKeys = computed(() => new Set((supplementPublication.incorporated_files || [])
-          .map(ref => supplementPublicationKey(ref.member_id, ref.path))));
-        const supplementPublicationReviewedCandidates = computed(() => {
-          if (supplementPublication.supplements?.batch?.state !== 'reviewed') return [];
-          return (supplementPublication.supplements.resources || []).flatMap(member => {
-            if (!['success', 'uncertain'].includes(member.status) || !['alternative', 'parts'].includes(member.decision)) return [];
-            const reviewed = new Set(member.selected_paths || []);
-            return (member.candidates || []).filter(candidate => reviewed.has(candidate.path)).map(candidate => ({
-              ...candidate, member_id: member.id, decision: member.decision,
-              incorporated: candidate.incorporated === true
-                || supplementPublicationIncorporatedKeys.value.has(supplementPublicationKey(member.id, candidate.path)),
-              key: supplementPublicationKey(member.id, candidate.path)
-            }));
-          });
+          },
         });
-        const supplementPublicationCandidates = computed(() => supplementPublicationReviewedCandidates.value
-          .filter(candidate => supplementPublication.kind === 'replace' || !candidate.incorporated));
-        const supplementPublicationIncorporatedFiles = computed(() => supplementPublicationReviewedCandidates.value.filter(candidate => candidate.incorporated));
-        const supplementPublicationPrimaryCandidates = computed(() => {
-          const seen = new Set();
-          return (supplementPublication.primary_files?.candidates || []).filter(candidate => {
-            if (typeof candidate?.id !== 'string' || !/^[a-f0-9]{64}$/i.test(candidate.id) || seen.has(candidate.id)) return false;
-            seen.add(candidate.id); return true;
-          }).map(candidate => ({...candidate, primary_id: candidate.id, key: supplementPublicationFileKey({primary_id: candidate.id})}));
-        });
-        const supplementPublicationCandidate = ref => ref?.primary_id
-          ? (ref.member_id === undefined && ref.path === undefined
-            ? supplementPublicationPrimaryCandidates.value.find(candidate => candidate.primary_id === ref.primary_id) : null)
-          : supplementPublicationCandidates.value.find(candidate => candidate.member_id === ref?.member_id && candidate.path === ref?.path);
-        const supplementPublicationRef = candidate => candidate.primary_id ? {primary_id: candidate.primary_id}
-          : {member_id: candidate.member_id, path: candidate.path};
-        const supplementPublicationPlanCurrent = plan => {
-          if (plan?.manifest?.batch_revision && plan.manifest.batch_revision !== supplementPublication.supplements?.revision) return false;
-          if (supplementPublicationKind(plan) !== 'replace' && (plan?.manifest?.selection || []).some(ref => !ref.primary_id
-            && supplementPublicationIncorporatedFiles.value.some(candidate => candidate.key === supplementPublicationFileKey(ref)))) return false;
-          if (supplementPublicationKind(plan) !== 'merge_parts') return true;
-          const primary = (plan.manifest?.selection || []).filter(ref => ref.primary_id);
-          return !supplementPublication.primary_files?.error && primary.length > 0
-            && primary.length === supplementPublicationPrimaryCandidates.value.length
-            && primary.every(ref => supplementPublicationPrimaryCandidates.value.some(candidate => candidate.primary_id === ref.primary_id));
-        };
-        const supplementPublicationHasActivePlan = () => [supplementPublication.plan, ...supplementPublication.publications]
-          .some(plan => ['queued', 'publishing', 'needs_review'].includes(plan?.state));
-        const supplementPublicationCanEditSelection = computed(() => !supplementPublication.loading && !supplementPublication.saving
-          && !supplementPublicationHasActivePlan()
-          && (!supplementPublication.plan || (supplementPublication.plan.state === 'draft'
-            && supplementPublicationPlanCurrent(supplementPublication.plan))));
-        const supplementPublicationCanStartNewPlan = computed(() => !supplementPublication.loading && !supplementPublication.saving
-          && !supplementPublicationHasActivePlan());
-        const supplementPublicationSelectionReady = computed(() => {
-          const form = supplementPublication, selected = form.selected;
-          if (form.supplements?.batch?.state !== 'reviewed' || !selected.every(ref => supplementPublicationCandidate(ref))
-            || new Set(selected.map(supplementPublicationFileKey)).size !== selected.length) return false;
-          if (form.kind === 'merge_parts') {
-            const primary = supplementPublicationPrimaryCandidates.value;
-            return form.layout === 'parts' && !form.primary_files?.error && primary.length > 0
-              && selected.length >= 2 && selected.length <= 50 && selected.some(ref => !ref.primary_id)
-              && primary.every(candidate => selected.some(ref => ref.primary_id === candidate.primary_id));
-          }
-          return ['supplement', 'replace'].includes(form.kind) && !selected.some(ref => ref.primary_id)
-            && (form.layout === 'single' ? selected.length === 1 : form.layout === 'parts' && selected.length >= 2 && selected.length <= 50);
-        });
-        const clearSupplementPublicationPlayer = () => {
-          const player = document.getElementById('supplement-publication-preview');
-          if (player) { player.pause?.(); player.removeAttribute?.('src'); player.load?.(); }
-          Object.assign(supplementPublication, {preview_member: 0, preview_path: '', preview_name: '', preview_error: ''});
-        };
-        const invalidateSupplementPublicationPlan = () => {
-          supplementPublication.plan = null; supplementPublication.confirmed = false; supplementPublication.error = '';
-        };
-        const isSupplementPublicationSelected = candidate => supplementPublication.selected.some(ref =>
-          supplementPublicationFileKey(ref) === candidate?.key);
-        const toggleSupplementPublicationFile = candidate => {
-          if (!supplementPublicationCanEditSelection.value) return;
-          const actual = supplementPublicationCandidates.value.find(item => item.key === candidate?.key);
-          if (!actual) return;
-          const index = supplementPublication.selected.findIndex(ref => supplementPublicationFileKey(ref) === actual.key);
-          if (index >= 0) supplementPublication.selected.splice(index, 1);
-          else if (supplementPublication.layout === 'single') supplementPublication.selected = [supplementPublicationRef(actual)];
-          else if (supplementPublication.selected.length < 50) supplementPublication.selected.push(supplementPublicationRef(actual));
-          else return;
-          invalidateSupplementPublicationPlan();
-        };
-        const setSupplementPublicationOption = (key, value) => {
-          if (!supplementPublicationCanEditSelection.value) return;
-          if ((key === 'kind' && !['supplement', 'replace', 'merge_parts'].includes(value)) || (key === 'layout' && !['single', 'parts'].includes(value)) || !['kind', 'layout'].includes(key)) return;
-          if (supplementPublication[key] === value || (key === 'layout' && supplementPublication.kind === 'merge_parts')) return;
-          supplementPublication[key] = value;
-          if (key === 'kind') { supplementPublication.notice = ''; clearSupplementPublicationPlayer(); }
-          const incorporated = key === 'kind' && value !== 'replace' ? supplementPublication.selected.filter(ref => !ref.primary_id
-            && supplementPublicationIncorporatedFiles.value.some(candidate => candidate.key === supplementPublicationFileKey(ref))).length : 0;
-          if (key === 'kind' && value === 'merge_parts') {
-            supplementPublication.layout = 'parts';
-            supplementPublication.selected = [...supplementPublicationPrimaryCandidates.value.map(supplementPublicationRef),
-              ...supplementPublication.selected.filter(ref => !ref.primary_id && supplementPublicationCandidate(ref))];
-          } else if (key === 'kind') supplementPublication.selected = supplementPublication.selected.filter(ref => !ref.primary_id && supplementPublicationCandidate(ref));
-          if (key === 'layout' && value === 'single' && supplementPublication.selected.length > 1) supplementPublication.selected = supplementPublication.selected.slice(0, 1);
-          invalidateSupplementPublicationPlan();
-          if (incorporated) supplementPublication.notice = '已移除 ' + incorporated + ' 个已整合到当前原片的补充文件。追加或合并时只能选择新增文件；替换原版可重新选择已整合来源。';
-        };
-        const setSupplementPublicationPart = (index, next) => {
-          if (!supplementPublicationCanEditSelection.value || !Number.isInteger(index) || !Number.isInteger(next)
-            || index < 0 || index >= supplementPublication.selected.length || next < 0 || next >= supplementPublication.selected.length || index === next) return;
-          const item = supplementPublication.selected.splice(index, 1)[0];
-          supplementPublication.selected.splice(next, 0, item);
-          invalidateSupplementPublicationPlan();
-        };
-        const moveSupplementPublicationFile = (index, offset) => {
-          if (!Number.isInteger(index) || !Number.isInteger(offset) || ![-1, 1].includes(offset)) return;
-          setSupplementPublicationPart(index, index + offset);
-        };
-        const supplementPublicationFileName = ref => supplementPublicationCandidate(ref)?.name
-          || (ref?.primary_id ? '原主资源文件（请重新核查）' : ref?.path || '文件暂不可用');
-        const supplementPublicationFileSource = ref => ref?.primary_id
-          ? supplementPublicationCandidate(ref)?.source_label || '原主资源' : '补充资源 #' + ref?.member_id;
-        const supplementPublicationPreviewUrl = () => {
-          const form = supplementPublication, data = form.supplements;
-          if (!form.show || !form.video?.code || !data?.revision || !data.batch?.id
-            || !supplementPublicationCandidates.value.some(candidate => candidate.member_id === form.preview_member && candidate.path === form.preview_path)) return '';
-          return '/api/videos/' + encodeURIComponent(form.video.code) + '/source-resources/supplements/'
-            + encodeURIComponent(form.preview_member) + '/preview?path=' + encodeURIComponent(form.preview_path)
-            + '&revision=' + encodeURIComponent(data.revision) + '&batch_id=' + encodeURIComponent(data.batch.id);
-        };
-        const openSupplementPublicationPreview = candidate => {
-          if (supplementPublication.loading || supplementPublication.saving) return;
-          const actual = supplementPublicationCandidates.value.find(item => item.key === candidate?.key);
-          if (!actual) return;
-          const same = supplementPublication.preview_member === actual.member_id && supplementPublication.preview_path === actual.path;
-          clearSupplementPublicationPlayer();
-          if (!same) Object.assign(supplementPublication, {preview_member: actual.member_id,
-            preview_path: actual.path, preview_name: actual.name || actual.path});
-        };
-        const handleSupplementPublicationPreviewError = event => {
-          const data = event?.currentTarget?.dataset, form = supplementPublication;
-          if (!supplementPublicationPreviewUrl() || (data && (String(data.previewMember) !== String(form.preview_member) || data.previewPath !== form.preview_path))) return;
-          form.preview_error = '浏览器暂时无法播放，请单独打开播放或在 CD2 核查内容。';
-        };
-        const closeSupplementPublication = (returnToSource = true) => {
-          if (supplementPublication.saving) return;
-          supplementPublicationRequest++;
-          supplementPublicationController?.abort(); supplementPublicationController = null;
-          clearPrimaryResourcePreview(); clearSupplementPublicationPlayer();
-          supplementPublication.show = false;
-          if (returnToSource && sourceResources.video?.code === supplementPublication.video?.code) {
-            sourceResources.show = true;
-            Vue.nextTick().then(() => document.getElementById('source-resources-dialog')?.focus());
-          } else supplementPublicationFocus?.focus();
-        };
-        const supplementPublicationDialogKey = event => {
-          if (event.key === 'Escape') { event.stopPropagation(); closeSupplementPublication(); return; }
-          if (event.key === 'Tab') trapResourceDialogFocus(event);
-        };
-        const loadSupplementPublications = async (batchId = supplementPublication.batch_id) => {
-          const form = supplementPublication;
-          if (!form.show || !form.video?.code || form.saving) return;
-          supplementPublicationController?.abort();
-          const controller = new AbortController(); supplementPublicationController = controller;
-          const request = ++supplementPublicationRequest, code = form.video.code;
-          clearPrimaryResourcePreview(); clearSupplementPublicationPlayer(); invalidateSupplementPublicationPlan();
-          form.loading = true; form.selected = []; form.notice = ''; form.batch_id = Number(batchId) || 0;
-          form.primary_files = {candidates: [], error: ''}; form.incorporated_files = [];
-          if (form.review_seed && form.review_seed.batch_id !== form.batch_id) form.review_seed = null;
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/supplement-publications'
-              + (batchId ? '?batch_id=' + encodeURIComponent(batchId) : ''), {signal: controller.signal});
-            const data = await res.json();
-            if (request !== supplementPublicationRequest || !form.show || form.video?.code !== code) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || '补充发布记录读取失败');
-            if (batchId && data.supplements?.batch?.id !== Number(batchId)) throw new Error('发布批次已变化，请重新核查');
-            form.batches = data.batches || []; form.supplements = data.supplements || null;
-            form.primary_files = data.primary_files || {candidates: [], error: ''};
-            form.incorporated_files = data.incorporated_files || [];
-            form.batch_id = data.supplements?.batch?.id || Number(batchId) || 0;
-            form.publications = data.publications || [];
-            if (form.review_seed && form.review_seed.batch_id === form.batch_id) {
-              const seed = form.review_seed;
-              form.kind = ['supplement', 'replace', 'merge_parts'].includes(seed.kind) ? seed.kind : form.kind;
-              const valid = seed.selected.filter(ref => supplementPublicationCandidate(ref));
-              const incorporated = form.kind === 'replace' ? 0 : seed.selected.filter(ref => !ref.primary_id && supplementPublicationIncorporatedFiles.value
-                .some(candidate => candidate.key === supplementPublicationFileKey(ref))).length;
-              form.layout = form.kind === 'merge_parts' ? 'parts' : seed.layout;
-              form.selected = valid.filter(ref => form.kind === 'merge_parts' || !ref.primary_id)
-                .map(ref => supplementPublicationRef(supplementPublicationCandidate(ref)));
-              if (form.kind === 'merge_parts') {
-                const missing = supplementPublicationPrimaryCandidates.value.filter(candidate => !form.selected.some(ref => ref.primary_id === candidate.primary_id));
-                form.selected = [...missing.map(supplementPublicationRef), ...form.selected];
-              }
-              form.notice = incorporated
-                ? '已移除 ' + incorporated + ' 个已整合到当前原片的补充文件。请只选择新增文件，并核对完整顺序。'
-                : valid.length === seed.selected.length
-                ? (seed.new_plan ? '已刷新文件并保留可用的选择与顺序。请重新生成发布确认，旧发布记录保持不变。'
-                  : form.kind === 'merge_parts' ? '已带入原片与刚审核的补充文件。请在完整顺序中指定 CD1、CD2，再生成发布确认。'
-                    : '已带入刚才审核的文件与段内顺序。请核对发布方式和完整顺序，再生成发布确认。')
-                : '已审核的部分文件暂时不可用，请重新核查并选择本次发布文件。';
-              form.review_seed = null;
-            } else if (form.kind === 'merge_parts') form.selected = supplementPublicationPrimaryCandidates.value.map(supplementPublicationRef);
-          } catch (error) {
-            if (request === supplementPublicationRequest && error.name !== 'AbortError') form.error = error.message || '读取失败，请重试';
-          } finally {
-            if (request === supplementPublicationRequest) { form.loading = false; supplementPublicationController = null; }
-          }
-        };
-        const openSupplementPublication = async (video = sourceResources.video, reviewSeed = null, requestedBatchId = 0) => {
-          if (!video?.code || supplementPublication.saving || sourceResources.loading || sourceResources.saving) return;
-          supplementPublicationFocus = document.activeElement;
-          supplementPublicationController?.abort(); supplementPublicationRequest++;
-          sourceResourceRequest++; clearSourceSupplementPreview(); clearPrimaryResourcePreview();
-          sourceResources.show = false;
-          Object.assign(supplementPublication, {show: true, loading: false, saving: false, video: {...video},
-            batches: [], batch_id: requestedBatchId || reviewSeed?.batch_id || 0, supplements: null, publications: [], selected: [], kind: 'supplement',
-            primary_files: {candidates: [], error: ''}, incorporated_files: [],
-            layout: 'single', plan: null, confirmed: false, error: '', review_seed: reviewSeed, notice: ''});
-          await Vue.nextTick(); document.getElementById('supplement-publication-dialog')?.focus();
-          await loadSupplementPublications();
-        };
-        const prepareSupplementPublication = async () => {
-          const form = supplementPublication;
-          if (!supplementPublicationCanEditSelection.value || !supplementPublicationSelectionReady.value) return;
-          const request = ++supplementPublicationRequest, code = form.video.code;
-          form.saving = true; invalidateSupplementPublicationPlan();
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/supplement-publications/plan', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({batch_id: form.supplements.batch.id, revision: form.supplements.revision,
-                selected: form.selected.map(supplementPublicationRef), kind: form.kind, layout: form.layout})
-            });
-            const data = await res.json();
-            if (request !== supplementPublicationRequest || !form.show || form.video?.code !== code) return;
-            if (!res.ok || !data.success || !data.publication?.id || !data.publication?.revision) throw new Error(data.detail || '未取得完整发布确认，请重试');
-            form.plan = data.publication; form.confirmed = false;
-          } catch (error) {
-            if (request === supplementPublicationRequest) form.error = error.message || '生成发布确认失败';
-          } finally { if (request === supplementPublicationRequest) form.saving = false; }
-        };
-        const viewSupplementPublication = async publication => {
-          const form = supplementPublication;
-          if (form.loading || form.saving || !publication?.id) return;
-          const code = form.video?.code;
-          form.confirmed = false; form.error = '';
-          clearPrimaryResourcePreview(); clearSupplementPublicationPlayer();
-          if (publication.batch_id !== form.batch_id) await loadSupplementPublications(publication.batch_id);
-          if (!form.show || form.video?.code !== code || publication.batch_id !== form.batch_id || form.error) return;
-          form.kind = supplementPublicationKind(publication); form.layout = publication.layout;
-          form.selected = (publication.manifest?.selection || []).map(supplementPublicationRef);
-          form.plan = publication; form.confirmed = false; form.error = '';
-        };
-        const startNewSupplementPublicationPlan = async () => {
-          const form = supplementPublication;
-          if (!supplementPublicationCanStartNewPlan.value || !form.show || !form.video?.code) return;
-          form.review_seed = {batch_id: form.batch_id, selected: form.selected.map(supplementPublicationRef),
-            kind: form.kind, layout: form.layout, new_plan: true};
-          await loadSupplementPublications(form.batch_id);
-        };
-        const confirmSupplementPublication = async () => {
-          const form = supplementPublication, plan = form.plan;
-          if (form.loading || form.saving || !form.confirmed || !supplementPublicationCanConfirm(plan)) return;
-          const request = ++supplementPublicationRequest, code = form.video.code;
-          form.saving = true; form.error = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(code) + '/supplement-publications/' + encodeURIComponent(plan.id) + (plan.state === 'needs_review' ? '/resume' : '/confirm'), {
-              method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({revision: plan.revision, confirmed: true})
-            });
-            const data = await res.json();
-            if (request !== supplementPublicationRequest || !form.show || form.video?.code !== code) return;
-            if (!res.ok || !data.success || data.queued !== true || !Number.isInteger(data.job_id) || data.job_id <= 0) throw new Error(data.detail || '未取得发布队列回执，请刷新记录后核查');
-            noteQueuedJob(data, 'publish_supplement', {code});
-            showToast('已排队正式发布；文件发布与 Emby 入库将分别核验', 'success');
-            form.saving = false; closeSupplementPublication(false);
-            workbenchRevision.value++; fetchVideos(videoFilter.page); fetchTasks(taskFilter.page); fetchNotifications(true);
-          } catch (error) {
-            if (request === supplementPublicationRequest) form.error = error.message || '发布未排队，请核查后重试';
-          } finally { if (request === supplementPublicationRequest) form.saving = false; }
-        };
-
-        const openVideoMagnetEditor = (video) => {
-          videoMagnetEditor.video = video;
-          videoMagnetEditor.magnet = video.magnet || '';
-          videoMagnetEditor.error = '';
-          videoMagnetEditor.show = true;
-          activeActionMenu.value = null;
-        };
-
-        const saveVideoMagnet = async () => {
-          const video = videoMagnetEditor.video;
-          if (!video || videoMagnetEditor.saving) return;
-          const magnet = videoMagnetEditor.magnet.trim();
-          const autoTransfer = video.media_type !== 'collection';
-          if (!isSupportedResourceLink(videoMagnetEditor.magnet)) {
-            videoMagnetEditor.error = '请粘贴有效的单条 Magnet（BTIH）或 ed2k 文件链接';
-            return;
-          }
-          videoMagnetEditor.error = '';
-          videoMagnetEditor.saving = true;
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(video.code) + '/magnet', {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ magnet, auto_transfer: autoTransfer })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || '保存资源链接失败');
-            video.magnet = data.magnet;
-            if (autoTransfer) {
-              const jobId = Number(data.job_id);
-              if (data.queued !== true || !Number.isSafeInteger(jobId) || jobId <= 0) {
-                throw new Error('资源链接已保存，但未确认转存排队，请核查入库工作台后重试');
-              }
-              noteQueuedJob(data, 'push_video', {code: video.code});
-              video.download_status = 'pending';
-            }
-            videoMagnetEditor.show = false;
-            workbenchRevision.value++;
-            showToast(!autoTransfer ? '合集资源链接已保存，请点击“归档合集”继续' : data.duplicate ? '资源链接已保存，转存任务已在队列中' : '资源链接已保存并排队转存，CD2 接受结果待核查', 'success');
-            fetchVideos(videoFilter.page);
-          } catch (error) {
-            videoMagnetEditor.error = error.message || '保存资源链接失败，请稍后重试';
-          } finally {
-            videoMagnetEditor.saving = false;
-          }
-        };
 
         const mdcShortCodeReview = reactive({
           show: false,
@@ -2664,32 +1496,6 @@
           selectTheme(nextId);
         };
 
-        const transferOutcome = (data, fallback = '转存结果待核验') => {
-          const outcome = data?.transfer_outcome;
-          if (outcome === 'shared_resource_review' || data?.shared_resource) {
-            return { message: data.message || data.error || '遇到相同磁链，请核对已有暂存候选；未重复转存', type: 'warning' };
-          }
-          if (outcome === 'submitted') {
-            return { message: data.message || '新任务已提交至 CD2，文件落盘待核验', type: 'success' };
-          }
-          if (outcome === 'remote_existing_final' || data?.already_present) {
-            return { message: data.message || 'CD2 任务已存在，已检测到媒体库文件，无需重复转存', type: 'info' };
-          }
-          if (outcome === 'remote_existing_staging' || data?.staging_present) {
-            return { message: data.message || 'CD2 任务已存在，已检测到暂存视频，等待整理发布', type: 'warning' };
-          }
-          if (outcome === 'remote_existing_conflict') {
-            return { message: data.error || 'CD2 任务已存在，暂存区和媒体库均有视频，请人工确认', type: 'error' };
-          }
-          if (outcome === 'remote_existing_missing') {
-            return { message: data.error || 'CD2 任务已存在，但未检测到实际视频，未标记为已转存', type: 'error' };
-          }
-          if (outcome === 'local_protected') {
-            return { message: data.message || 'CNMuse 本地记录仍受保护，请先解除本地重复保护', type: 'warning' };
-          }
-          return { message: data.message || data.error || fallback, type: data.success ? 'success' : 'error' };
-        };
-
         const showToast = (message, type = 'success') => {
           const id = Date.now() + Math.random();
           toasts.value.push({ id, message, type });
@@ -2744,212 +1550,6 @@
             if (requestId === actorProfileRequest) actorProfile.error = error.message || '加载失败，请稍后重试';
           } finally {
             if (requestId === actorProfileRequest) actorProfile.loading = false;
-          }
-        };
-
-        const actorIdentityAliases = (actor) => [...new Set((actor?.aliases || [])
-          .map(alias => typeof alias === 'string' ? alias : alias?.name).filter(name => name && name !== actor?.name))];
-        const actorIdentitySources = (actor) => actor?.identity_sources?.length ? actor.identity_sources : actor ? [actor] : [];
-        const actorIdentitySourceCount = (actor) => Number(actor?.source_count) || actorIdentitySources(actor).length;
-        const actorIdentitySourceUrl = (source) => /^https?:\/\//i.test(source?.tag_url || '') ? source.tag_url : '';
-        const actorIdentityMergeIds = computed(() => {
-          const current = Number(actorIdentity.actor?.canonical_actor_id || actorIdentity.actor?.id);
-          const target = Number(actorIdentity.target?.canonical_actor_id || actorIdentity.target?.id);
-          return actorIdentity.primary === 'target' ? { source: current, target } : { source: target, target: current };
-        });
-        const actorIdentityReady = computed(() => actorIdentity.show && !actorIdentity.loading && !actorIdentity.saving
-          && !!actorIdentity.preview && !actorIdentity.searching
-          && (actorIdentity.detachSource ? !!actorIdentity.actor?.identity_revision
-            : !!actorIdentity.preview.review_revision));
-        const resetActorIdentitySearch = () => {
-          ++actorIdentitySearchRequest;
-          actorIdentitySearchController?.abort();
-          actorIdentitySearchController = null;
-          Object.assign(actorIdentity, { searching: false, searched: false, candidates: [], target: null,
-            preview: null, detachSource: null, error: '' });
-        };
-        const closeActorIdentity = (force = false) => {
-          if (force !== true && actorIdentity.saving) return;
-          ++actorIdentityRequest;
-          resetActorIdentitySearch();
-          Object.assign(actorIdentity, { show: false, loading: false, saving: false, actor: null });
-        };
-        const readActorIdentity = async () => {
-          const id = actorProfile.id;
-          if (!id || !actorIdentity.show || actorIdentity.saving) return;
-          const request = ++actorIdentityRequest;
-          actorIdentity.loading = true;
-          actorIdentity.error = '';
-          actorIdentity.preview = null;
-          actorIdentity.detachSource = null;
-          try {
-            const res = await fetch('/api/actors/' + id + '/identity');
-            const data = await res.json();
-            if (!res.ok || !data.success || !data.actor) throw new Error(data.detail || '无法读取演员身份');
-            if (request !== actorIdentityRequest || !actorIdentity.show || id !== actorProfile.id) return;
-            actorIdentity.actor = data.actor;
-          } catch (error) {
-            if (request === actorIdentityRequest && actorIdentity.show) actorIdentity.error = error.message || '无法读取演员身份';
-          } finally {
-            if (request === actorIdentityRequest) actorIdentity.loading = false;
-          }
-        };
-        const openActorIdentity = async () => {
-          if (!actorProfile.data?.actor || actorIdentity.saving) return;
-          closeActorIdentity(true);
-          Object.assign(actorIdentity, { show: true, actor: actorProfile.data.actor, query: '', primary: 'current' });
-          await readActorIdentity();
-        };
-        const searchActorIdentity = async () => {
-          if (!actorIdentity.show || actorIdentity.loading || actorIdentity.saving) return;
-          resetActorIdentitySearch();
-          const query = actorIdentity.query.trim();
-          if (!query) { actorIdentity.error = '请输入要关联的现有演员姓名或别名'; return; }
-          const request = actorIdentitySearchRequest;
-          const context = actorIdentityRequest;
-          const controller = new AbortController();
-          actorIdentitySearchController = controller;
-          actorIdentity.searching = true;
-          try {
-            const res = await fetch('/api/actors?' + new URLSearchParams({ q: query, include_aliases: 'true', limit: '30' }), { signal: controller.signal });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '搜索失败，请重试');
-            if (request !== actorIdentitySearchRequest || context !== actorIdentityRequest || !actorIdentity.show) return;
-            const currentId = Number(actorIdentity.actor?.canonical_actor_id || actorIdentity.actor?.id);
-            const grouped = new Map();
-            for (const candidate of data.actors || []) {
-              const id = Number(candidate.canonical_actor_id || candidate.id);
-              if (!Number.isSafeInteger(id) || id < 1 || id === currentId) continue;
-              if (!grouped.has(id)) grouped.set(id, { ...candidate, id, canonical_actor_id: id,
-                matched_name: candidate.name, name: candidate.canonical_name || candidate.name });
-            }
-            actorIdentity.candidates = [...grouped.values()];
-            actorIdentity.searched = true;
-          } catch (error) {
-            if (error.name !== 'AbortError' && request === actorIdentitySearchRequest && context === actorIdentityRequest && actorIdentity.show)
-              actorIdentity.error = error.message || '搜索失败，请重试';
-          } finally {
-            if (request === actorIdentitySearchRequest && context === actorIdentityRequest) {
-              actorIdentity.searching = false;
-              actorIdentitySearchController = null;
-            }
-          }
-        };
-        const selectActorIdentityTarget = (candidate) => {
-          if (actorIdentity.saving || actorIdentity.loading) return;
-          ++actorIdentityRequest;
-          actorIdentity.target = candidate;
-          actorIdentity.primary = 'current';
-          actorIdentity.preview = null;
-          actorIdentity.detachSource = null;
-          actorIdentity.error = '';
-        };
-        const selectActorIdentityPrimary = (primary) => {
-          if (actorIdentity.saving || actorIdentity.loading || !['current', 'target'].includes(primary)) return;
-          ++actorIdentityRequest;
-          actorIdentity.primary = primary;
-          actorIdentity.preview = null;
-          actorIdentity.error = '';
-        };
-        const previewActorIdentity = async () => {
-          if (!actorIdentity.show || actorIdentity.loading || actorIdentity.saving || actorIdentity.searching || !actorIdentity.target) return;
-          const ids = actorIdentityMergeIds.value;
-          if (!Number.isSafeInteger(ids.source) || !Number.isSafeInteger(ids.target) || ids.source === ids.target) return;
-          const request = ++actorIdentityRequest;
-          actorIdentity.loading = true;
-          actorIdentity.error = '';
-          actorIdentity.preview = null;
-          actorIdentity.detachSource = null;
-          try {
-            const res = await fetch('/api/actors/' + ids.source + '/identity/preview', { method: 'POST',
-              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_actor_id: ids.target }) });
-            const data = await res.json();
-            if (!res.ok || !data.success || !data.preview) throw new Error(data.detail || '无法预览关联结果');
-            if (request !== actorIdentityRequest || !actorIdentity.show) return;
-            actorIdentity.preview = data.preview;
-          } catch (error) {
-            if (request === actorIdentityRequest && actorIdentity.show) actorIdentity.error = error.message || '无法预览关联结果';
-          } finally { if (request === actorIdentityRequest) actorIdentity.loading = false; }
-        };
-        const previewActorIdentityDetach = (source) => {
-          if (actorIdentity.loading || actorIdentity.saving) return;
-          const rootId = Number(actorIdentity.actor?.canonical_actor_id || actorIdentity.actor?.id);
-          if (!source?.id || Number(source.id) === rootId || !actorIdentity.actor?.identity_revision) return;
-          ++actorIdentityRequest;
-          actorIdentity.detachSource = source;
-          actorIdentity.preview = { detach: true };
-          actorIdentity.error = '';
-        };
-        const cancelActorIdentityPreview = () => {
-          if (actorIdentity.saving || actorIdentity.loading) return;
-          ++actorIdentityRequest;
-          actorIdentity.preview = null;
-          actorIdentity.detachSource = null;
-          actorIdentity.error = '';
-        };
-        const confirmActorIdentity = async () => {
-          if (!actorIdentityReady.value) return;
-          const request = ++actorIdentityRequest;
-          const profileId = actorProfile.id;
-          const detached = actorIdentity.detachSource;
-          const ids = actorIdentityMergeIds.value;
-          const id = detached ? Number(detached.id) : ids.source;
-          const payload = detached ? { review_revision: actorIdentity.actor.identity_revision }
-            : { target_actor_id: ids.target, review_revision: actorIdentity.preview.review_revision };
-          actorIdentity.saving = true;
-          actorIdentity.error = '';
-          try {
-            const res = await fetch('/api/actors/' + id + '/identity/' + (detached ? 'detach' : 'merge'), {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-            const data = await res.json();
-            if (!res.ok || !data.success || !data.actor) {
-              if (res.status === 409 && request === actorIdentityRequest) {
-                actorIdentity.preview = null;
-                actorIdentity.detachSource = null;
-                actorIdentity.actor = null;
-              }
-              throw new Error(res.status === 409 ? '演员资料或订阅已变化，请重新读取身份并预览后确认' : data.detail || '保存演员身份失败');
-            }
-            workbenchRevision.value++;
-            await Promise.allSettled([fetchActors(actorFilter.page), fetchLibraryActors(), fetchSubscribedActors(), fetchTaskActors(), fetchStats()]);
-            if (request !== actorIdentityRequest || !actorIdentity.show || profileId !== actorProfile.id) return;
-            const actor = data.actor;
-            closeActorIdentity(true);
-            openActorProfile(actor);
-            showToast(detached ? '已解除关联；来源、订阅和作品进度已保留' : '已设为同一演员；已保留各来源与同步进度', 'success');
-          } catch (error) {
-            if (request === actorIdentityRequest && actorIdentity.show) actorIdentity.error = error.message || '保存演员身份失败';
-          } finally { if (request === actorIdentityRequest) actorIdentity.saving = false; }
-        };
-        let releaseActorIdentityDialog = () => {};
-        watch(() => actorIdentity.show, (open) => {
-          releaseActorIdentityDialog();
-          releaseActorIdentityDialog = () => {};
-          if (!open) return;
-          const previousFocus = document.activeElement;
-          const root = document.getElementById('app');
-          const wasInert = root?.inert;
-          const overflow = document.body.style.overflow;
-          document.body.style.overflow = 'hidden';
-          if (root) root.inert = true;
-          actorIdentityDialogRef.value?.focus({ preventScroll: true });
-          releaseActorIdentityDialog = () => {
-            document.body.style.overflow = overflow;
-            if (root) root.inert = wasInert;
-            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
-          };
-        }, { flush: 'post' });
-        const actorIdentityKeydown = (event) => {
-          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeActorIdentity(); }
-          else if (event.key === 'Tab') {
-            const panel = actorIdentityDialogRef.value;
-            const controls = [...(panel?.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), summary, [tabindex="0"]') || [])]
-              .filter(node => node.tabIndex >= 0 && node.getClientRects().length);
-            const first = controls[0], last = controls[controls.length - 1];
-            if (!first) { event.preventDefault(); panel?.focus(); }
-            else if (event.shiftKey && (document.activeElement === first || document.activeElement === panel || !panel.contains(document.activeElement))) {
-              event.preventDefault(); last.focus();
-            } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
           }
         };
 
@@ -3400,13 +2000,6 @@
           }
         };
 
-        const formatFileSize = (bytes) => {
-          const size = Number(bytes || 0);
-          if (size >= 1024 ** 3) return (size / 1024 ** 3).toFixed(2) + ' GiB';
-          if (size >= 1024 ** 2) return (size / 1024 ** 2).toFixed(1) + ' MiB';
-          return size + ' B';
-        };
-
         let collectionReviewRequest = 0;
         const clearCollectionPreview = () => {
           const player = document.getElementById('collection-review-preview');
@@ -3434,377 +2027,6 @@
             return;
           }
           if (event.key === 'Tab') trapResourceDialogFocus(event);
-        };
-
-        let leftoverRequest = 0;
-        const closeLeftoverReview = () => {
-          leftoverRequest += 1;
-          leftoverReview.show = false;
-          leftoverReview.preview_path = '';
-          leftoverReview.preview_name = '';
-          leftoverReview.preview_error = '';
-        };
-
-        const leftoverResourceQuery = () => leftoverReview.resource_id
-          ? '&resource_id=' + encodeURIComponent(leftoverReview.resource_id) : '';
-        const leftoverPreviewUrl = (path) => '/api/videos/' + encodeURIComponent(leftoverReview.code)
-          + '/collection-leftovers/preview?path=' + encodeURIComponent(path) + leftoverResourceQuery();
-
-        const openLeftoverPreview = (candidate) => {
-          if (!candidate?.candidate_path) return;
-          if (leftoverReview.preview_path === candidate.candidate_path) {
-            leftoverReview.preview_path = '';
-            leftoverReview.preview_name = '';
-            leftoverReview.preview_error = '';
-            return;
-          }
-          leftoverReview.preview_path = candidate.candidate_path;
-          leftoverReview.preview_name = candidate.name || candidate.candidate_path;
-          leftoverReview.preview_error = '';
-        };
-
-        const handleLeftoverPreviewError = () => {
-          leftoverReview.preview_error = '浏览器无法直接播放该格式，建议使用“在 CD2 打开”检查。';
-        };
-
-        const openCollectionLeftovers = async (video, resourceId = 0) => {
-          const requestId = ++leftoverRequest;
-          leftoverReview.show = true;
-          leftoverReview.loading = true;
-          leftoverReview.code = video.code;
-          leftoverReview.resource_id = Number(resourceId || video.resource_id || 0);
-          leftoverReview.title = video.title;
-          leftoverReview.candidates = [];
-          leftoverReview.selected_ids = [];
-          leftoverReview.target_code = '';
-          leftoverReview.warning = '';
-          leftoverReview.preview_path = '';
-          leftoverReview.preview_name = '';
-          leftoverReview.preview_error = '';
-          activeActionMenu.value = null;
-          try {
-            const suffix = leftoverReview.resource_id ? '?resource_id=' + encodeURIComponent(leftoverReview.resource_id) : '';
-            const res = await fetch('/api/videos/' + encodeURIComponent(video.code) + '/collection-leftovers/refresh' + suffix, {method: 'POST'});
-            const data = await res.json();
-            if (requestId !== leftoverRequest) return;
-            if (!res.ok || !data.success) throw new Error(data.detail || data.message || '剩余候选读取失败');
-            leftoverReview.source_folder = data.source_folder || '';
-            leftoverReview.candidates = data.candidates || [];
-            leftoverReview.selected_ids = leftoverReview.candidates
-              .filter(item => item.state === 'assigned_pending')
-              .map(item => item.id);
-            const assignedTarget = leftoverReview.candidates.find(item => item.state === 'assigned_pending' && item.assigned_code);
-            leftoverReview.target_code = assignedTarget?.assigned_code || '';
-            leftoverReview.warning = data.warning || '';
-          } catch(e) {
-            if (requestId !== leftoverRequest) return;
-            closeLeftoverReview();
-            showToast('读取剩余候选失败: ' + e.message, 'error');
-          } finally {
-            if (requestId === leftoverRequest || !leftoverReview.show) leftoverReview.loading = false;
-          }
-        };
-
-        let sharedResourceRequest = 0;
-        let sharedResourceFocus = null;
-        const closeSharedResource = () => {
-          if (sharedResourceReview.saving) return;
-          if (sharedResourceReview.mode === 'group') workbenchRevision.value++;
-          sharedResourceRequest++;
-          sharedResourceReview.show = false;
-          sharedResourceReview.loading = false;
-          sharedResourceReview.refreshing_source = '';
-          sharedResourceReview.warning = '';
-          sharedResourceReview.error = '';
-          sharedResourceReview.selected_keys = [];
-          sharedResourceReview.preview_key = '';
-          sharedResourceReview.preview_error = '';
-          sharedResourceReview.related_videos = [];
-          sharedResourceReview.same_title_in_library = [];
-          sharedResourceReview.source_reads = {};
-          sharedResourceReview.candidates = [];
-          sharedResourceFocus?.focus?.();
-        };
-        const sharedResourceDialogKey = event => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            closeSharedResource();
-          } else if (event.key === 'Tab') trapResourceDialogFocus(event);
-        };
-
-        const openSharedResource = async (video, mode = 'current') => {
-          if (sharedResourceReview.saving) return;
-          const request = ++sharedResourceRequest;
-          if (!sharedResourceReview.show) sharedResourceFocus = document.activeElement;
-          sharedResourceReview.show = true;
-          sharedResourceReview.mode = mode;
-          sharedResourceReview.groupSelected = 0;
-          sharedResourceReview.loading = true;
-          sharedResourceReview.refreshing_source = '';
-          sharedResourceReview.code = video.code;
-          sharedResourceReview.title = video.title;
-          sharedResourceReview.message = '';
-          sharedResourceReview.warning = '';
-          sharedResourceReview.error = '';
-          sharedResourceReview.selected_keys = [];
-          sharedResourceReview.preview_key = '';
-          sharedResourceReview.preview_error = '';
-          sharedResourceReview.related_videos = [];
-          sharedResourceReview.same_title_in_library = [];
-          sharedResourceReview.source_reads = {};
-          sharedResourceReview.candidates = [];
-          activeActionMenu.value = null;
-          Vue.nextTick().then(() => {
-            if (request === sharedResourceRequest) document.getElementById('shared-resource-dialog')?.focus();
-          });
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(video.code) + '/shared-resource');
-            const data = await res.json();
-            if (request !== sharedResourceRequest) return;
-            if (!res.ok || data.success !== true) throw new Error(data.detail || data.message || '共享资源读取失败');
-            if (data.code && data.code !== video.code) throw new Error('返回的影片已变化，请重新打开审核');
-            sharedResourceReview.message = data.message || '';
-            sharedResourceReview.warning = data.warning || '';
-            sharedResourceReview.related_videos = data.related_videos || [];
-            sharedResourceReview.same_title_in_library = Array.isArray(data.same_title_in_library)
-              ? [...new Set(data.same_title_in_library.filter(code => typeof code === 'string' && code.trim()))] : [];
-            sharedResourceReview.candidates = applySharedScanEvidence(data.candidates || []);
-          } catch(e) {
-            if (request === sharedResourceRequest) sharedResourceReview.error = '读取共享资源失败：' + e.message;
-          } finally {
-            if (request === sharedResourceRequest) sharedResourceReview.loading = false;
-          }
-        };
-
-        const refreshSharedCandidateSource = async (source) => {
-          if (!sharedResourceReview.show || sharedResourceReview.loading || sharedResourceReview.saving) return;
-          const sourceKey = sharedSourceKey(source);
-          const currentSource = sharedRefreshSources.value.find(item => sharedSourceKey(item) === sourceKey);
-          if (!currentSource) return;
-          if (sharedResourceReview.groupSelected && !confirm('重新读取暂存文件将清除尚未保存的选择，继续读取？')) return;
-          sharedResourceReview.groupSelected = 0;
-          const sourceCode = currentSource.code;
-          const resourceId = currentSource.resource_id ?? 0;
-          const targetCode = sharedResourceReview.code;
-          const request = ++sharedResourceRequest;
-          sharedResourceReview.loading = true;
-          sharedResourceReview.refreshing_source = sourceCode;
-          sharedResourceReview.error = '';
-          sharedResourceReview.selected_keys = [];
-          sharedResourceReview.preview_key = '';
-          sharedResourceReview.preview_error = '';
-          try {
-            const suffix = resourceId ? '?resource_id=' + encodeURIComponent(resourceId) : '';
-            const refreshed = await fetch('/api/videos/' + encodeURIComponent(sourceCode)
-              + '/collection-leftovers/refresh' + suffix, {method: 'POST'});
-            const refreshData = await refreshed.json();
-            if (request !== sharedResourceRequest) return;
-            if (!refreshed.ok || refreshData.success !== true) {
-              throw new Error(refreshData.detail || refreshData.message || '暂存文件读取失败');
-            }
-            sharedResourceReview.warning = [...new Set([sharedResourceReview.warning, refreshData.warning].filter(Boolean))].join('；');
-            const res = await fetch('/api/videos/' + encodeURIComponent(targetCode) + '/shared-resource');
-            const data = await res.json();
-            if (request !== sharedResourceRequest) return;
-            if (!res.ok || data.success !== true) throw new Error(data.detail || data.message || '共享资源读取失败');
-            if (data.code && data.code !== targetCode) throw new Error('返回的影片已变化，请重新打开审核');
-            sharedResourceReview.message = data.message || '';
-            sharedResourceReview.warning = [...new Set([refreshData.warning, data.warning].filter(Boolean))].join('；');
-            sharedResourceReview.related_videos = data.related_videos || [];
-            sharedResourceReview.same_title_in_library = Array.isArray(data.same_title_in_library)
-              ? [...new Set(data.same_title_in_library.filter(code => typeof code === 'string' && code.trim()))] : [];
-            if (refreshData.scan_completed === true && !refreshData.warning
-                && Number.isSafeInteger(refreshData.scanned_candidate_count) && refreshData.scanned_candidate_count >= 0
-                && Array.isArray(refreshData.scanned_candidate_paths)
-                && refreshData.scanned_candidate_paths.every(path => typeof path === 'string' && path)) {
-              sharedResourceReview.source_reads = {...sharedResourceReview.source_reads, [sourceKey]: {
-                scanned_candidate_count: refreshData.scanned_candidate_count,
-                scanned_candidate_paths: [...refreshData.scanned_candidate_paths],
-                missing_count: 0,
-                no_pending: refreshData.pending_count === 0
-                  || (Array.isArray(refreshData.candidates) && refreshData.candidates.length === 0)
-              }};
-            }
-            sharedResourceReview.candidates = applySharedScanEvidence(data.candidates || []);
-          } catch(e) {
-            if (request === sharedResourceRequest) sharedResourceReview.error = '读取暂存文件失败：' + e.message;
-          } finally {
-            if (request === sharedResourceRequest) {
-              sharedResourceReview.loading = false;
-              sharedResourceReview.refreshing_source = '';
-            }
-          }
-        };
-
-        const openSharedCandidateSource = async (source) => {
-          if (sharedResourceReview.saving) return;
-          const targetCode = sharedResourceReview.code;
-          closeSharedResource();
-          const resourceId = Number(source.resource_id || 0);
-          const opening = openCollectionLeftovers(source, resourceId);
-          const requestId = leftoverRequest;
-          await opening;
-          // Suggest the record that hit the duplicate, but never overwrite a
-          // saved grouping or save/publish anything without explicit review.
-          if (requestId === leftoverRequest && leftoverReview.show
-              && leftoverReview.code === source.code && leftoverReview.resource_id === resourceId
-              && !leftoverReview.target_code && source.code !== targetCode) {
-            leftoverReview.target_code = targetCode;
-          }
-        };
-
-        const toggleSharedCandidate = item => {
-          if (sharedCandidateDisabled(item)) return;
-          const key = sharedCandidateKey(item);
-          const selected = sharedResourceReview.selected_keys;
-          const index = selected.indexOf(key);
-          if (index >= 0) selected.splice(index, 1);
-          else if (selected.length < 50) selected.push(key);
-          else sharedResourceReview.error = '每次最多确认 50 个候选，请分批处理。';
-        };
-        const moveSharedCandidate = (item, direction) => {
-          if (sharedResourceReview.saving || ![-1, 1].includes(direction)) return;
-          const index = sharedResourceReview.selected_keys.indexOf(sharedCandidateKey(item));
-          const next = index + direction;
-          if (index < 0 || next < 0 || next >= sharedResourceReview.selected_keys.length) return;
-          const keys = [...sharedResourceReview.selected_keys];
-          [keys[index], keys[next]] = [keys[next], keys[index]];
-          sharedResourceReview.selected_keys = keys;
-        };
-        const sharedCandidatePreviewUrl = item => '/api/videos/' + encodeURIComponent(item.source_code)
-          + '/collection-leftovers/preview?path=' + encodeURIComponent(item.candidate_path)
-          + (item.resource_id ? '&resource_id=' + encodeURIComponent(item.resource_id) : '');
-        const openSharedPreview = item => {
-          if (sharedResourceReview.loading || sharedResourceReview.saving || !item?.candidate_path) return;
-          const key = sharedCandidateKey(item);
-          sharedResourceReview.preview_key = sharedResourceReview.preview_key === key ? '' : key;
-          sharedResourceReview.preview_error = '';
-        };
-        const handleSharedPreviewError = event => {
-          if (!sharedResourceReview.preview_key
-              || event?.currentTarget?.dataset?.previewKey !== sharedResourceReview.preview_key) return;
-          sharedResourceReview.preview_error = '暂时无法播放此候选，可稍后重试或在 CD2 打开核查。';
-        };
-        const confirmSharedCandidates = async () => {
-          if (sharedResourceReview.saving || sharedResourceReview.loading) return;
-          if (!sharedConfirmationReady.value) {
-            sharedResourceReview.error = '请从同一来源选择可确认的文件；状态已变化时，请重新读取审核记录。';
-            return;
-          }
-          const selected = [...sharedSelectedCandidates.value];
-          const target = sharedResourceReview.code;
-          const action = selected.length === 1 ? 'single' : 'multipart';
-          const order = selected.map((item, index) => (action === 'multipart' ? 'CD' + (index + 1) + ' · ' : '')
-            + (item.name || item.candidate_path)).join('\n');
-          if (!window.confirm('确认将以下文件归到当前影片 [' + target + '] 并排队发布？\n\n' + order
-            + '\n\n将从现有暂存区移动所选文件，不会重新转存磁链。')) return;
-          const request = sharedResourceRequest;
-          sharedResourceReview.saving = true;
-          sharedResourceReview.error = '';
-          sharedResourceReview.preview_key = '';
-          try {
-            const res = await fetch('/api/videos/' + encodeURIComponent(target) + '/shared-resource/confirm', {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({source_code: selected[0].source_code, resource_id: selected[0].resource_id || 0,
-                review_revision: selected[0].review_revision, candidate_ids: selected.map(item => item.id), action})
-            });
-            const data = await res.json();
-            if (request !== sharedResourceRequest) return;
-            if (!res.ok || data.success !== true || data.queued !== true
-                || !Number.isSafeInteger(data.job_id) || data.job_id <= 0) {
-              throw new Error(data.detail || data.message || '尚未确认排队结果，请重新读取审核记录后核查。');
-            }
-            noteQueuedJob(data, action === 'multipart' ? 'publish_assigned_collection_parts' : 'publish_assigned_collection_main',
-              {source_code: selected[0].source_code, target_code: target, candidate_ids: selected.map(item => item.id)});
-            workbenchRevision.value++;
-            sharedResourceReview.saving = false;
-            closeSharedResource();
-            showToast(data.message || '已确认归属并进入发布队列', 'success');
-          } catch(e) {
-            if (request === sharedResourceRequest) sharedResourceReview.error = '确认未完成：' + e.message;
-          } finally {
-            if (request === sharedResourceRequest) sharedResourceReview.saving = false;
-          }
-        };
-
-        const toggleLeftoverCandidate = (candidate) => {
-          if (!candidate?.id || leftoverReview.saving) return;
-          const id = Number(candidate.id);
-          const index = leftoverReview.selected_ids.indexOf(id);
-          if (index >= 0) leftoverReview.selected_ids.splice(index, 1);
-          else leftoverReview.selected_ids.push(id);
-          if (candidate.assigned_code && leftoverReview.target_code !== candidate.assigned_code) {
-            leftoverReview.target_code = candidate.assigned_code;
-          }
-        };
-
-        const assignCollectionLeftovers = async () => {
-          const ids = leftoverReview.selected_ids.map(Number).filter(Number.isSafeInteger);
-          const target = String(leftoverReview.target_code || '').trim();
-          if (!ids.length) return showToast('请先选择要分组的候选', 'warning');
-          if (!target) return showToast('请输入目标番号后再保存分组', 'warning');
-          leftoverReview.saving = true;
-          try {
-            const suffix = leftoverReview.resource_id ? '?resource_id=' + encodeURIComponent(leftoverReview.resource_id) : '';
-            const res = await fetch('/api/videos/' + encodeURIComponent(leftoverReview.code) + '/collection-leftovers/assign' + suffix, {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({candidate_ids: ids, target_code: target})
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.message || '分组保存失败');
-            leftoverReview.candidates = leftoverReview.candidates.map(item => ids.includes(Number(item.id))
-              ? {...item, state: 'assigned_pending', assigned_code: target,
-                 note: '已保存分组，等待确认发布'} : item);
-            showToast(data.message || '已保存分组，尚未移动文件', 'success');
-          } catch(e) {
-            showToast('保存共享资源分组失败: ' + e.message, 'error');
-          } finally { leftoverReview.saving = false; }
-        };
-
-        const publishAssignedCollectionLeftovers = async (action = 'single') => {
-          const ids = leftoverReview.selected_ids.map(Number).filter(Number.isSafeInteger);
-          const target = String(leftoverReview.target_code || '').trim();
-          if (!ids.length) return showToast('请先选择已分组的候选', 'warning');
-          if (!target) return showToast('请输入目标番号后再排队发布', 'warning');
-          if (action === 'single' && ids.length !== 1) return showToast('单片发布只能选择一个候选', 'warning');
-          if (action === 'multipart' && ids.length < 2) return showToast('分集发布至少选择两个候选', 'warning');
-          if (!window.confirm('确认将选中的候选发布到 [' + target + ']？\n不会重新提交磁链，会从现有暂存区移动已确认文件。')) return;
-          leftoverReview.saving = true;
-          try {
-            const suffix = leftoverReview.resource_id ? '?resource_id=' + encodeURIComponent(leftoverReview.resource_id) : '';
-            const res = await fetch('/api/videos/' + encodeURIComponent(leftoverReview.code) + '/collection-leftovers/publish-assigned' + suffix, {
-              method: 'POST', headers: {'Content-Type': 'application/json'},
-              body: JSON.stringify({candidate_ids: ids, target_code: target, action})
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.message || '共享资源发布排队失败');
-            noteQueuedJob(data, action === 'multipart' ? 'publish_assigned_collection_parts' : 'publish_assigned_collection_main', {
-              source_code: leftoverReview.code, target_code: target, candidate_ids: ids
-            });
-            showToast(data.message || '已进入串行发布队列', 'success');
-          } catch(e) {
-            showToast('共享资源发布排队失败: ' + e.message, 'error');
-          } finally { leftoverReview.saving = false; }
-        };
-
-        const ignoreCollectionLeftover = async (candidate) => {
-          if (!candidate?.id || leftoverReview.saving) return;
-          leftoverReview.saving = true;
-          try {
-            const suffix = leftoverReview.resource_id ? '?resource_id=' + encodeURIComponent(leftoverReview.resource_id) : '';
-            const res = await fetch('/api/videos/' + encodeURIComponent(leftoverReview.code)
-              + '/collection-leftovers/' + encodeURIComponent(candidate.id) + '/ignore' + suffix, { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.message || '标记失败');
-            leftoverReview.candidates = leftoverReview.candidates.filter(item => item.id !== candidate.id);
-            const current = videos.value.find(item => item.code === leftoverReview.code);
-            if (current && !leftoverReview.resource_id) current.leftover_candidate_count = Math.max(0, Number(current.leftover_candidate_count || 0) - 1);
-            showToast('已标记暂不处理，CD2 文件仍保留', 'info');
-          } catch(e) {
-            showToast('标记剩余候选失败: ' + e.message, 'error');
-          } finally {
-            leftoverReview.saving = false;
-          }
         };
 
         const collectionPreviewUrl = (path) => collectionReview.review_scope === 'supplement'
@@ -3987,378 +2209,6 @@
             noteQueuedJob(data, 'organize_all');
           } catch(e) {
             showToast('触发失败: ' + e, 'error');
-          }
-        };
-
-        const resetTaskSelection = () => {
-          selectedTaskIds.clear();
-        };
-
-        const fetchTaskActors = async () => {
-          try {
-            const res = await fetch('/api/tasks/actors');
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-            taskActors.value = data.actors || [];
-            return true;
-          } catch(e) {
-            console.error(e);
-            return false;
-          }
-        };
-
-        let taskRequestId = 0;
-        let taskAbortController = null;
-        let taskPendingKey = '';
-        let taskTimer = null;
-        const taskQueryKey = () => {
-          const params = new URLSearchParams({ page: String(taskFilter.page), limit: String(taskFilter.limit) });
-          if (taskFilter.status !== 'all') params.set('status', taskFilter.status);
-          if (taskFilter.q.trim()) params.set('q', taskFilter.q.trim());
-          if (taskFilter.actor) params.set('actor', taskFilter.actor);
-          return params.toString();
-        };
-        const fetchTasks = async (page = taskFilter.page, { clearSelection = true } = {}) => {
-          clearTimeout(taskTimer);
-          taskTimer = null;
-          taskFilter.page = page;
-          const key = taskQueryKey();
-          if (taskAbortController && taskPendingKey === key) return;
-          if (clearSelection) resetTaskSelection();
-          const requestId = ++taskRequestId;
-          if (taskAbortController) taskAbortController.abort();
-          const controller = new AbortController();
-          taskAbortController = controller;
-          taskPendingKey = key;
-          taskLoading.value = true;
-          taskError.value = '';
-          const isCurrent = () => requestId === taskRequestId && key === taskQueryKey();
-          try {
-            const res = await fetch('/api/tasks?' + key, { signal: controller.signal });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-            if (!isCurrent()) return;
-            tasks.value = data.tasks || [];
-            taskTotal.value = data.total || 0;
-            const visible = new Set(tasks.value.map(task => task.id));
-            for (const id of selectedTaskIds) if (!visible.has(id)) selectedTaskIds.delete(id);
-          } catch(e) {
-            if (e.name !== 'AbortError' && isCurrent()) taskError.value = '获取转存任务失败，请重试';
-          } finally {
-            if (requestId === taskRequestId) {
-              taskLoading.value = false;
-              taskAbortController = null;
-              taskPendingKey = '';
-            }
-          }
-        };
-        const debounceFetchTasks = () => {
-          clearTimeout(taskTimer);
-          ++taskRequestId;
-          if (taskAbortController) taskAbortController.abort();
-          taskAbortController = null;
-          taskPendingKey = '';
-          taskFilter.page = 1;
-          taskLoading.value = true;
-          taskError.value = '';
-          resetTaskSelection();
-          taskTimer = setTimeout(() => fetchTasks(1), 250);
-        };
-
-        const selectTaskStatus = (status) => {
-          taskFilter.status = status;
-          fetchTasks(1);
-        };
-
-        const selectTaskActor = (actor) => {
-          taskFilter.actor = actor;
-          taskActorMenuOpen.value = false;
-          fetchTasks(1);
-        };
-
-        const toggleTaskSelection = (taskId) => {
-          if (taskLoading.value || taskError.value) return;
-          if (selectedTaskIds.has(taskId)) selectedTaskIds.delete(taskId);
-          else selectedTaskIds.add(taskId);
-        };
-
-        const toggleAllVisibleTasks = () => {
-          if (taskLoading.value || taskError.value) return;
-          if (allVisibleTasksSelected.value) {
-            tasks.value.forEach(task => selectedTaskIds.delete(task.id));
-          } else {
-            tasks.value.forEach(task => selectedTaskIds.add(task.id));
-          }
-        };
-
-        const batchReleaseTasks = async () => {
-          if (taskLoading.value || taskError.value) return;
-          const ids = [...selectedTaskIds];
-          if (!ids.length) return;
-          if (!confirm(
-            '仅在你已经确认所选 CD2 后台任务和实际文件都已删除后执行。\n\n' +
-            '解除后，CNMuse 会允许这些影片再次提交。\n\n确认批量解除本地重复保护？'
-          )) return;
-          try {
-            const res = await fetch('/api/tasks/batch-release', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ids })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.error || '批量解除失败');
-            showToast(data.message || '已批量解除本地保护', 'success');
-            await fetchTasks(taskFilter.page);
-            await fetchTaskActors();
-            fetchStats();
-          } catch(e) {
-            showToast('批量解除失败: ' + e.message, 'error');
-          }
-        };
-
-        const batchDeleteTasks = async () => {
-          if (taskLoading.value || taskError.value) return;
-          const ids = [...selectedTaskIds];
-          if (!ids.length) return;
-          if (selectedProtectedTaskCount.value > 0) {
-            showToast('所选任务含仍受保护的提交记录，请先解除本地保护', 'warning');
-            return;
-          }
-          if (!confirm('只删除 CNMuse 本地任务记录，不会删除 CD2 远端任务或文件。\n\n确认批量删除所选本地记录？')) return;
-          try {
-            const res = await fetch('/api/tasks/batch-delete', {
-              method: 'DELETE',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ ids })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.error || '批量删除失败');
-            showToast(data.message || '已批量删除本地任务记录', 'success');
-            await fetchTasks(Math.min(taskFilter.page, Math.max(1, Math.ceil((taskTotal.value - ids.length) / taskFilter.limit))));
-            await fetchTaskActors();
-          } catch(e) {
-            showToast('批量删除失败: ' + e.message, 'error');
-          }
-        };
-
-        const releaseTask = async (task) => {
-          if (!task || !confirm(
-            '仅在你已经确认 CD2 后台中的离线任务和实际文件都删除后执行。\n\n' +
-            '解除后，CNMuse 会允许再次提交「' + task.video_code + '」。\n' +
-            '如果 CD2 中任务仍存在，重新提交仍可能被 CD2 拒绝。\n\n确认解除本地重复保护？'
-          )) return;
-          try {
-            const res = await fetch('/api/tasks/' + task.id + '/release', { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.error || '解除失败');
-            showToast(data.message || '已解除本地重复保护，可重新提交', 'success');
-            fetchTasks();
-            fetchStats();
-            if (currentTab.value === 'videos') fetchVideos(videoFilter.page);
-          } catch(e) {
-            showToast('解除失败: ' + e.message, 'error');
-          }
-        };
-
-        const retryTask = async (taskId) => {
-          try {
-            const res = await fetch('/api/tasks/' + taskId + '/retry', { method: 'POST' });
-            const data = await res.json();
-            if (data.success) {
-              const outcome = transferOutcome(data, '已重新转存任务');
-              showToast(outcome.message, outcome.type);
-            } else {
-              const outcome = transferOutcome(data, '重试失败');
-              showToast(outcome.message, outcome.type);
-            }
-            fetchTasks();
-          } catch(e) {
-            showToast('重试异常: ' + e, 'error');
-          }
-        };
-
-        const fetchSettings = async () => {
-          if (settingsLoading.value) return false;
-          settingsLoading.value = true;
-          try {
-            const res = await fetch('/api/settings');
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            settings.value = await res.json();
-            settingsLoaded.value = true;
-            fetchMcpInfo();
-            return true;
-          } catch(e) {
-            console.error(e);
-            return false;
-          } finally { settingsLoading.value = false; }
-        };
-
-        const fetchVersion = async () => {
-          try {
-            const res = await fetch('/api/version');
-            if (!res.ok) return;
-            Object.assign(versionInfo, await res.json());
-          } catch(e) {
-            console.error('读取版本信息失败', e);
-          }
-        };
-
-        const fetchAccount = async () => {
-          try {
-            const res = await fetch('/api/account');
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-            accountInfo.value = data;
-            accountForm.new_username = data.username || '';
-            return true;
-          } catch(e) {
-            console.error(e);
-            return false;
-          }
-        };
-
-        const updateAccountCredentials = async () => {
-          if (accountForm.new_password !== accountForm.confirm_password) {
-            showToast('两次输入的新密码不一致', 'error');
-            return;
-          }
-          if ((accountForm.new_password || '').length < 16) {
-            showToast('新密码至少需要 16 个字符', 'error');
-            return;
-          }
-          accountSaving.value = true;
-          try {
-            const res = await fetch('/api/account/credentials', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(accountForm)
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) {
-              showToast(data.detail || data.error || '登录信息更新失败', 'error');
-              return;
-            }
-            accountForm.current_password = '';
-            accountForm.new_password = '';
-            accountForm.confirm_password = '';
-            showToast(data.message || '登录信息已更新', 'success');
-            setTimeout(() => window.location.replace('/login?changed=1'), 500);
-          } catch(e) {
-            showToast('登录信息更新失败: ' + e, 'error');
-          } finally {
-            accountSaving.value = false;
-          }
-        };
-
-        const saveSettings = async (silent = false) => {
-          if (!settingsLoaded.value || settingsLoading.value) return false;
-          try {
-            const res = await fetch('/api/settings', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ settings: settings.value })
-            });
-            const data = await res.json();
-            if (data.success) {
-              settings.value = data.settings;
-              if (!silent) showToast('系统配置已成功保存', 'success');
-              fetchStats();
-              return true;
-            }
-            showToast('保存失败: ' + (data.detail || data.error || '服务拒绝保存'), 'error');
-          } catch(e) {
-            showToast('保存失败: ' + e, 'error');
-          }
-          return false;
-        };
-
-        const testNetwork = async (direct = false) => {
-          if (networkTest.testing || !settingsLoaded.value) return;
-          networkTest.testing = true;
-          networkTest.result = null;
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), 65000);
-          try {
-            const res = await fetch('/api/settings/test-network', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              signal: controller.signal,
-              body: JSON.stringify({ base_url: settings.value.base_url,
-                proxy: settings.value.proxy, direct })
-            });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.detail || '连接测试失败');
-            networkTest.result = data;
-          } catch (e) {
-            networkTest.result = { success: false, error: e.name === 'AbortError'
-              ? '测试超时；检查服务器出口或代理可达性后重试'
-              : (e.message || '无法连接 CNMuse，请重试') };
-          } finally {
-            clearTimeout(timeout);
-            networkTest.testing = false;
-          }
-        };
-
-        const clearNetworkProxy = () => {
-          settings.value.proxy = null;
-          networkTest.result = null;
-        };
-
-        const normalizeSourceUrls = async () => {
-          try {
-            const res = await fetch('/api/source-urls/normalize', { method: 'POST' });
-            const data = await res.json();
-            if (!res.ok || !data.success) throw new Error(data.detail || data.error || '规范化失败');
-            showToast(data.message || '历史来源链接已规范化', 'success');
-            fetchActors(actorFilter.page);
-            fetchVideos(videoFilter.page);
-          } catch (e) {
-            showToast('规范化失败: ' + e.message, 'error');
-          }
-        };
-
-        const fetchMcpInfo = async () => {
-          if (mcpLoading.value) return;
-          mcpLoading.value = true;
-          try {
-            const res = await fetch('/api/mcp/info');
-            if (!res.ok) return;
-            mcpInfo.value = await res.json();
-          } catch (e) {
-            console.error('读取 MCP 配置失败', e);
-          } finally {
-            mcpLoading.value = false;
-          }
-        };
-
-        const testMcp = async () => {
-          mcpTestStatus.testing = true;
-          mcpTestStatus.message = '';
-          mcpTestStatus.success = null;
-          try {
-            const res = await fetch('/api/mcp/test', { method: 'POST' });
-            const data = await res.json();
-            mcpTestStatus.success = !!data.success;
-            mcpTestStatus.message = data.message || (data.success ? '检测通过' : '检测未通过');
-            showToast(mcpTestStatus.message, data.success ? 'success' : 'error');
-            await fetchMcpInfo();
-          } catch (e) {
-            mcpTestStatus.success = false;
-            mcpTestStatus.message = '测试异常: ' + e;
-            showToast(mcpTestStatus.message, 'error');
-          } finally {
-            mcpTestStatus.testing = false;
-          }
-        };
-
-        const testCD2 = async () => {
-          try {
-            if (!await saveSettings(true)) return;
-            const res = await fetch('/api/services/test-cd2', { method: 'POST' });
-            const data = await res.json();
-            showToast('CD2 连接测试: ' + data.message, data.connected ? 'success' : 'error');
-          } catch(e) {
-            showToast('测试异常: ' + e, 'error');
           }
         };
 
@@ -4576,149 +2426,6 @@
             showToast('重试失败: ' + error, 'error');
           }
         };
-        const jobTypeLabel = (type) => ({
-          xchina_profile: 'xChina 外部资料刷新', xchina_scan_page: 'xChina 查漏分页',
-          xchina_screenshot: 'xChina 截图自动缓存',
-          refresh_all_actors: '艺人名录更新', sync_actor: '单艺人同步',
-          sync_subscriptions: '关注作品同步', organize_video: '单片整理',
-          reconcile_subscriptions: '订阅全量对账派发', reconcile_actor: '单艺人全量对账',
-          archive_detected_collection: '多视频合集归档',
-          resolve_collection_main_video: '人工确认主视频',
-          resolve_collection_parts: '人工确认 CD1/CD2',
-          refresh_source_resources: '重新读取源站磁链', push_source_resources: '多磁链分别转存',
-          push_source_supplements: '补充源链独立转存', check_source_page: '复查旧源页', recheck_source_resources: '旧页面源链滚动复查',
-          push_video: '批量转存影片',
-          organize_all: '批量整理', mdc_fallback: 'MDC 失败兜底',
-          emby_refresh: 'Emby 刷新', emby_sync: 'Emby 入库比对'
-        })[type] || type;
-        const jobDurationLabel = (seconds) => {
-          if (!Number.isFinite(seconds)) return '';
-          if (seconds < 60) return Math.floor(seconds) + ' 秒';
-          const minutes = Math.floor(seconds / 60);
-          if (minutes < 60) return minutes + ' 分 ' + Math.floor(seconds % 60) + ' 秒';
-          return Math.floor(minutes / 60) + ' 小时 ' + (minutes % 60) + ' 分';
-        };
-        const jobStatusLabel = (status, job = null) => {
-          if (status === 'loading') return '读取状态…';
-          if (status === 'failed' && job?.result?.partial) return '部分完成 · 待重试';
-          if (status === 'queued' && job?.available_at) return '等待 MDC 串行发布锁';
-          return ({
-            queued: '排队中', running: '处理中', success: '已完成', failed: '失败待核查'
-          })[status] || status;
-        };
-        const jobResultLabel = (job) => {
-          if (job?.result?.collection_archived) return '现有目录已归档为合集';
-          if (job?.result?.review_required) return '检测到多个主视频，等待合集确认';
-          if (!job?.result?.partial) return '';
-          const pages = job.result.failed_page_count || 0;
-          const details = job.result.failed_detail_count || 0;
-          return `已导入部分作品 · 失败页面 ${pages} · 失败详情 ${details}`;
-        };
-
-        const logQuery = ref('');
-        const logModuleFilter = ref('all');
-        const logLevelFilter = ref('all');
-
-        const filteredLogs = computed(() => {
-          return logs.value.filter(log => {
-            if (logLevelFilter.value !== 'all' && log.level !== logLevelFilter.value) {
-              return false;
-            }
-            if (logModuleFilter.value !== 'all' && log.module !== logModuleFilter.value) {
-              return false;
-            }
-            if (logQuery.value && logQuery.value.trim()) {
-              const q = logQuery.value.toLowerCase().trim();
-              const combined = (log.message + ' ' + log.module + ' ' + log.level).toLowerCase();
-              if (!combined.includes(q)) return false;
-            }
-            return true;
-          });
-        });
-
-        const formatLogMessage = (msg) => {
-          if (!msg) return '';
-          const escaped = msg
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-          return escaped.replace(/(\[[^\]]+\])|\b([a-zA-Z]{2,6}-[0-9]{2,5}|tx[0-9]{3,5})\b/gi, (match, p1, p2) => {
-            if (p1) {
-              return '<span class="apple-log-tag">' + p1 + '</span>';
-            } else if (p2) {
-              return '<span class="apple-log-code">' + p2 + '</span>';
-            }
-            return match;
-          });
-        };
-
-        const copyAllLogs = () => {
-          if (!logs.value.length) return;
-          const textData = logs.value.map(l => '[' + l.created_at + '] [' + l.level + '] [' + l.module + '] ' + l.message).join('\n');
-          copyText(textData);
-          showToast('全部日志已复制到剪贴板', 'success');
-        };
-
-        let logRequestId = 0;
-        let logAbortController = null;
-        let logScope = null;
-        let logPendingScope = null;
-        let logCursor = 0;
-        let logsLoaded = false;
-        const fetchLogs = async ({ reset = false } = {}) => {
-          const scope = includeLegacyLogs.value ? 'true' : 'false';
-          if (logAbortController && logPendingScope === scope && !reset) return;
-          const requestId = ++logRequestId;
-          if (logAbortController) logAbortController.abort();
-          const controller = new AbortController();
-          logAbortController = controller;
-          const full = reset || !logsLoaded || logScope !== scope;
-          logPendingScope = scope;
-          const params = new URLSearchParams({ limit: '300', include_legacy: scope });
-          if (!full) params.set('after_id', String(logCursor));
-          try {
-            const res = await fetch('/api/logs?' + params, { signal: controller.signal });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            const data = await res.json();
-            if (requestId !== logRequestId || scope !== (includeLegacyLogs.value ? 'true' : 'false')) return;
-            if (!Array.isArray(data)) throw new Error('日志响应格式不正确');
-            const firstHeader = res.headers?.get('X-Log-First-Id');
-            const lastHeader = res.headers?.get('X-Log-Last-Id');
-            const serverReset = res.headers?.get('X-Log-Reset') === 'true';
-            const merged = new Map((full || serverReset ? [] : logs.value).map(log => [log.id, log]));
-            data.forEach(log => merged.set(log.id, log));
-            const firstId = firstHeader === null || firstHeader === undefined ? null : Number(firstHeader);
-            const next = [...merged.values()].filter(log => firstId === null || (firstId > 0 && log.id >= firstId))
-              .sort((a, b) => b.id - a.id).slice(0, 300);
-            // Immutable log rows: an empty delta need not invalidate the DOM.
-            if (next.length !== logs.value.length || next.some((row, index) => row !== logs.value[index])) logs.value = next;
-            logScope = scope;
-            logCursor = lastHeader === null || lastHeader === undefined
-              ? Math.max(full ? 0 : logCursor, ...data.map(log => Number(log.id) || 0)) : Number(lastHeader);
-            logsLoaded = true;
-          } catch(e) {
-            if (e.name !== 'AbortError' && requestId === logRequestId) console.error(e);
-          } finally {
-            if (requestId === logRequestId) logAbortController = null;
-          }
-        };
-
-        const clearLogs = async () => {
-          try {
-            const res = await fetch('/api/logs', { method: 'DELETE' });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            ++logRequestId;
-            if (logAbortController) logAbortController.abort();
-            logAbortController = null;
-            logCursor = 0;
-            logsLoaded = false;
-            logs.value = [];
-            showToast('日志已清空', 'info');
-          } catch(e) {
-            showToast('清空异常: ' + e, 'error');
-          }
-        };
-
         const coverVersion = reactive({});
         const refreshingCoverUrl = ref('');
         const getCoverUrl = (url, size = 'card') => {
@@ -4750,23 +2457,6 @@
           } finally {
             refreshingCoverUrl.value = '';
           }
-        };
-
-        const formatTime = (iso) => {
-          if (!iso) return '';
-          return iso.replace('T', ' ').slice(0, 16);
-        };
-
-        const formatWaitingSince = (iso) => {
-          if (!iso) return '等待文件落盘';
-          const submitted = new Date(iso);
-          const elapsed = Date.now() - submitted.getTime();
-          if (!Number.isFinite(elapsed) || elapsed < 0) return '等待文件落盘';
-          const minutes = Math.max(1, Math.floor(elapsed / 60000));
-          if (minutes < 60) return `已等待 ${minutes} 分钟`;
-          const hours = Math.floor(minutes / 60);
-          if (hours < 24) return `已等待 ${hours} 小时`;
-          return `已等待 ${Math.floor(hours / 24)} 天`;
         };
 
         const copyText = (text, successMsg = '已复制到剪贴板') => {
@@ -4920,21 +2610,18 @@
           onBeforeUnmount(() => releaseScreenshotDialog());
           onBeforeUnmount(() => {
             pageDisposed = true;
-            closeActorIdentity(true);
-            releaseActorIdentityDialog();
+            disposeActorIdentity();
             clearPrimaryResourcePreview();
-            supplementPublicationRequest++;
-            supplementPublicationController?.abort();
-            clearSupplementPublicationPlayer();
-            closeNotifications(false);
-            ++notificationRequest;
-            notificationAbortController?.abort();
+            disposeSupplementPublication();
+            disposeNotifications();
             document.removeEventListener('visibilitychange', onVisibilityChange);
             clearTimeout(activityTimer);
             clearTimeout(logPollTimer);
-            clearTimeout(actorTimer); clearTimeout(videoTimer); clearTimeout(taskTimer);
-            ++actorRequestId; ++videoRequestId; ++taskRequestId; ++logRequestId;
-            actorAbortController?.abort(); videoAbortController?.abort(); taskAbortController?.abort(); logAbortController?.abort();
+            clearTimeout(actorTimer); clearTimeout(videoTimer);
+            ++actorRequestId; ++videoRequestId;
+            actorAbortController?.abort(); videoAbortController?.abort();
+            disposeTasks();
+            disposeLogs();
             window.removeEventListener('resize', repositionVideoFilterMenu);
             window.removeEventListener('keydown', onScreenshotKeydown);
             metricAnimationFrames.forEach(frame => cancelFrame(frame));

@@ -2,6 +2,7 @@
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
+const {withModules} = require('./load_modules.cjs');
 const source = fs.readFileSync(path.join(__dirname, '../../app/static/app.js'), 'utf8');
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const response = (body = {}, headers = {}, status = 200) => ({
@@ -24,7 +25,7 @@ function createUI({code = source, url = 'http://localhost:8768/'} = {}) {
     history: {pushState() {}, replaceState() {}},
   };
   const setTimer = (fn, delay) => {timers.set(++timerId, {fn, delay}); return timerId;};
-  vm.runInNewContext(code, {
+  vm.runInNewContext(withModules(code), {
     Vue: {nextTick: () => Promise.resolve(), ref: value => ({value}), reactive: value => value,
       computed: fn => ({get value() {return fn();}}), watch: (value, callback) => watchers.push({value, callback}),
       onMounted: fn => mounts.push(fn), onBeforeUnmount: fn => unmounts.push(fn),
