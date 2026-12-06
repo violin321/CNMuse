@@ -22,6 +22,93 @@ from app.transfer_intent import reserve_single_transfer
 
 _CODE_QUERY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,28}$", re.IGNORECASE)
 _ALPHA_NUM_SPLIT_RE = re.compile(r"^([a-z]{1,12})-?(\d{1,8})(.*)$", re.IGNORECASE)
+_IMG_ATTR_RE = re.compile(
+    r"""(?:data-original|data-src|src)\s*=\s*['"](https?://[^'"\s<>]+\.(?:webp|jpe?g|png)(?:\?[^'"\s<>]*)?)['"]""",
+    re.IGNORECASE,
+)
+_THUMB_DIM_RE = re.compile(r"-\d{2,4}x\d{2,4}\.(?:webp|jpe?g|png)(?:\?.*)?$", re.IGNORECASE)
+
+
+def _extract_cover_from_wp_post(post: Dict[str, Any]) -> str:
+    """Extract the best full-resolution cover URL from a WordPress REST post object."""
+    if not isinstance(post, dict):
+        return ""
+    embedded = post.get("_embedded")
+    if isinstance(embedded, dict):
+        fm = embedded.get("wp:featuredmedia")
+        if isinstance(fm, list) and fm and isinstance(fm[0], dict):
+            src = str(fm[0].get("source_url") or "").strip()
+            if src.startswith(("https://", "http://")):
+                return src
+    yoast = post.get("yoast_head_json")
+    if isinstance(yoast, dict):
+        og_imgs = yoast.get("og_image")
+        if isinstance(og_imgs, list) and og_imgs and isinstance(og_imgs[0], dict):
+            src = str(og_imgs[0].get("url") or "").strip()
+            if src.startswith(("https://", "http://")):
+                return src
+    raw_content = post.get("content")
+    rendered = raw_content.get("rendered") if isinstance(raw_content, dict) else raw_content
+    if not rendered:
+        return ""
+    matches = _IMG_ATTR_RE.findall(str(rendered))
+    if not matches:
+        return ""
+    for candidate in matches:
+        cleaned = html_lib.unescape(candidate).strip()
+        if cleaned and not _THUMB_DIM_RE.search(cleaned):
+            return cleaned
+    return html_lib.unescape(matches[0]).strip()
+
+
+def _fetch_remote_actor_recent_works(
+    scraper: MadouScraper,
+    base_url: str,
+    aliases: str,
+    wp_tag_id: int,
+    *,
+    limit: int = 3,
+) -> List[Dict[str, Any]]:
+    """Fetch up to `limit` latest posts for a WP tag to provide cover + representative titles."""
+    try:
+        payload = _wp_get_json(
+            scraper,
+            f"{base_url}/wp-json/wp/v2/posts",
+            {
+                "tags": str(wp_tag_id),
+                "per_page": max(1, min(int(limit), 5)),
+                "_fields": "id,slug,title,link,date,content",
+            },
+            timeout=8,
+        )
+    except SourceSearchUpstreamError:
+        return []
+    if not isinstance(payload, list):
+        return []
+    works: List[Dict[str, Any]] = []
+    for post in payload:
+        if not isinstance(post, dict):
+            continue
+        raw_link = str(post.get("link") or "").strip()
+        if not raw_link:
+            continue
+        try:
+            ident = validate_detail_url(raw_link, base_url=base_url, aliases=aliases)
+        except SourceParseError:
+            continue
+        raw_title = post.get("title")
+        title_rendered = raw_title.get("rendered") if isinstance(raw_title, dict) else raw_title
+        clean_title = html_lib.unescape(re.sub(r"<[^>]+>", "", str(title_rendered or ""))).strip()
+        works.append({
+            "code": ident["code"],
+            "title": clean_title or ident["code"],
+            "publish_time": str(post.get("date") or "")[:10],
+            "detail_url": ident["url"],
+            "cover_url": _extract_cover_from_wp_post(post),
+        })
+        if len(works) >= limit:
+            break
+    return works
 
 
 class SourceSearchUpstreamError(RuntimeError):
@@ -87,12 +174,13 @@ def _wp_get_json(scraper: MadouScraper, endpoint: str, params: Dict[str, Any], *
         raise SourceSearchUpstreamError("原站搜索返回格式异常") from exc
 
 
-def search_source_actors(q: str, *, limit: int = 20) -> Dict[str, Any]:
-    """Query configured source site WP REST tags API and annotate local subscription state."""
+def search_source_actors(q: str, *, limit: int = 20, preview_limit: int = 3) -> Dict[str, Any]:
+    """Query configured source site WP REST tags API and annotate local state, covers & recent works."""
     keyword = str(q or "").strip()
     if not keyword or len(keyword) > 80:
         raise ValueError("搜索关键词长度需在 1–80 个字符之间")
     limit = max(1, min(int(limit or 20), 50))
+    preview_limit = max(0, min(int(preview_limit or 0), 5))
     base_url, aliases = _source_policy()
     scraper = MadouScraper()
     payload = _wp_get_json(
@@ -132,6 +220,8 @@ def search_source_actors(q: str, *, limit: int = 20) -> Dict[str, Any]:
         ).fetchall():
             counts_by_actor[int(row["root_id"])] = (int(row["local_cnt"] or 0), int(row["emby_cnt"] or 0))
 
+        matched_root_ids: set[int] = set()
+        raw_rows: List[tuple[Dict[str, Any], Optional[Dict[str, Any]]]] = []
         for entry in payload:
             if not isinstance(entry, dict):
                 continue
@@ -150,13 +240,53 @@ def search_source_actors(q: str, *, limit: int = 20) -> Dict[str, Any]:
                 or by_name.get(name.casefold())
             )
             root = by_id.get(matched["canonical_actor_id"], matched) if matched and matched.get("canonical_actor_id") else matched
-            local_cnt, emby_cnt = counts_by_actor.get(root["id"], (0, 0)) if root else (0, 0)
-            items.append({
+            if root:
+                matched_root_ids.add(int(root["id"]))
+            raw_rows.append(({
                 "wordpress_tag_id": wp_id,
                 "name": name,
                 "tag_slug": str(entry.get("slug") or "").strip(),
                 "tag_url": canon_url,
                 "video_count": max(0, int(entry.get("count") or 0)),
+            }, root))
+
+        local_recent_by_root: Dict[int, List[Dict[str, Any]]] = {}
+        if matched_root_ids:
+            slots = ",".join("?" for _ in matched_root_ids)
+            for row in conn.execute(
+                f"""SELECT DISTINCT COALESCE(a.canonical_actor_id, a.id) AS root_id,
+                           v.code, v.title, v.publish_time, v.detail_url, v.cover_url
+                    FROM actors a
+                    JOIN video_actors va ON va.actor_id = a.id
+                    JOIN videos v ON v.id = va.video_id
+                    WHERE COALESCE(a.canonical_actor_id, a.id) IN ({slots})
+                    ORDER BY COALESCE(v.publish_time, '') DESC, v.id DESC""",
+                list(matched_root_ids),
+            ).fetchall():
+                rid = int(row["root_id"])
+                bucket = local_recent_by_root.setdefault(rid, [])
+                if len(bucket) < 3:
+                    bucket.append({
+                        "code": row["code"] or "",
+                        "title": row["title"] or row["code"] or "",
+                        "publish_time": str(row["publish_time"] or "")[:10],
+                        "detail_url": row["detail_url"] or "",
+                        "cover_url": row["cover_url"] or "",
+                    })
+
+        for base_item, root in raw_rows:
+            local_cnt, emby_cnt = counts_by_actor.get(root["id"], (0, 0)) if root else (0, 0)
+            recent_works = list(local_recent_by_root.get(root["id"], [])) if root else []
+            cover_url = ""
+            if root and root.get("cover_url"):
+                cover_url = str(root.get("cover_url") or "").strip()
+            if not cover_url:
+                for w in recent_works:
+                    if w.get("cover_url"):
+                        cover_url = w["cover_url"]
+                        break
+            items.append({
+                **base_item,
                 "exists_locally": root is not None,
                 "actor_id": root["id"] if root else None,
                 "canonical_name": root["name"] if root else None,
@@ -164,7 +294,30 @@ def search_source_actors(q: str, *, limit: int = 20) -> Dict[str, Any]:
                 "subscription_start_date": root.get("subscription_start_date") if root else None,
                 "local_video_count": local_cnt,
                 "emby_video_count": emby_cnt,
+                "cover_url": cover_url,
+                "recent_works": recent_works,
             })
+
+    # Enrich top `preview_limit` candidates lacking cover or recent works directly from WP REST
+    fetched = 0
+    for item in items:
+        if fetched >= preview_limit:
+            break
+        wp_id = item.get("wordpress_tag_id")
+        if not wp_id or item.get("video_count", 0) <= 0:
+            continue
+        if item.get("cover_url") and item.get("recent_works"):
+            continue
+        fetched += 1
+        remote_works = _fetch_remote_actor_recent_works(scraper, base_url, aliases, wp_id, limit=3)
+        if remote_works:
+            if not item["recent_works"]:
+                item["recent_works"] = remote_works
+            if not item["cover_url"]:
+                for w in remote_works:
+                    if w.get("cover_url"):
+                        item["cover_url"] = w["cover_url"]
+                        break
 
     return {"success": True, "query": keyword, "items": items, "total": len(items)}
 
@@ -323,7 +476,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
             {
                 "slug": ",".join(slugs),
                 "per_page": min(limit, 10),
-                "_fields": "id,slug,title,link,date,tags,categories",
+                "_fields": "id,slug,title,link,date,tags,categories,content",
             },
         )
         if isinstance(exact_payload, list):
@@ -338,7 +491,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
         {
             "search": keyword,
             "per_page": limit,
-            "_fields": "id,slug,title,link,date,tags,categories",
+            "_fields": "id,slug,title,link,date,tags,categories,content",
         },
     )
     if isinstance(search_payload, list):
@@ -418,6 +571,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
                 "publish_time": pub_date,
                 "actors": actors,
                 "exact_code_match": exact,
+                "remote_cover_url": _extract_cover_from_wp_post(post),
             })
 
         local_by_code: Dict[str, Dict[str, Any]] = {}
@@ -444,6 +598,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
 
     results: List[Dict[str, Any]] = []
     for cand in parsed_candidates:
+        remote_cover = cand.pop("remote_cover_url", "")
         local = local_by_code.get(cand["code"].casefold()) or local_by_url.get(cand["detail_url"].casefold())
         results.append({
             **cand,
@@ -452,7 +607,7 @@ def search_source_videos(q: str, *, limit: int = 20) -> Dict[str, Any]:
             "in_emby": bool(local and local.get("in_emby")),
             "download_status": (local.get("download_status") or "pending") if local else "none",
             "mdc_status": (local.get("mdc_status") or "none") if local else "none",
-            "cover_url": (local.get("cover_url") or "") if local else "",
+            "cover_url": ((local.get("cover_url") or "") if local else "") or remote_cover,
         })
 
     return {"success": True, "query": keyword, "items": results, "total": len(results)}

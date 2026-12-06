@@ -217,7 +217,7 @@ class TelegramBotCommandsTests(unittest.TestCase):
         self.assertEqual(res["handled"], "smart")
         search_actors.assert_called_once_with("玩偶姐姐", limit=5)
         search_videos.assert_not_called()
-        self.assertIn("原站演员搜索", sent[0][1]["text"])
+        self.assertIn("玩偶姐姐", sent[0][1]["text"])
         cb_30 = next(
             btn["callback_data"]
             for row in sent[0][1]["reply_markup"]["inline_keyboard"]
@@ -251,13 +251,44 @@ class TelegramBotCommandsTests(unittest.TestCase):
              }):
             res2 = svc.handle_update({"message": {"chat": {"id": 10001, "type": "private"}, "text": "丝袜"}})
         self.assertEqual(res2["handled"], "smart")
-        self.assertIn("原站影视搜索", sent[0][1]["text"])
+        self.assertIn("丝袜测试", sent[0][1]["text"])
 
         # Case 3: group chat plain text must still be ignored
         with patch.object(svc, "_api_post") as api_post:
             res3 = svc.handle_update({"message": {"chat": {"id": -10020002, "type": "supergroup"}, "text": "随便聊一句"}})
         self.assertEqual(res3["ignored"], "unrecognized")
         api_post.assert_not_called()
+
+    def test_actor_and_video_photo_cards_send_spoiler_and_recent_works(self):
+        from app.telegram_bot import TelegramBotService
+
+        db.update_settings({"telegram_spoiler": "true"})
+        svc = TelegramBotService()
+        photo_calls = []
+
+        with patch.object(svc, "_load_cover_jpeg", return_value=b"\xff\xd8\xff\xe0fakejpeg"), \
+             patch.object(svc, "_api_post_multipart", side_effect=lambda method, form, files: photo_calls.append((method, form, files)) or {"ok": True}), \
+             patch("app.source_search.search_source_actors", return_value={
+                 "success": True, "query": "玩偶姐姐", "total": 1,
+                 "items": [{
+                     "wordpress_tag_id": 12, "name": "玩偶姐姐", "tag_slug": "doll",
+                     "tag_url": "https://madouqu.com/video/tag/doll/", "video_count": 50,
+                     "exists_locally": False, "is_subscribed": False,
+                     "cover_url": "https://img.madouqu.com/doll.webp",
+                     "recent_works": [{"code": "hkd-01", "title": "森林第一集", "publish_time": "2026-05-12"}],
+                 }],
+             }):
+            res = svc.handle_update({"message": {"chat": {"id": 10001, "type": "private"}, "text": "玩偶姐姐"}})
+
+        self.assertEqual(res["handled"], "smart")
+        self.assertEqual(len(photo_calls), 1)
+        method, form, files = photo_calls[0]
+        self.assertEqual(method, "sendPhoto")
+        self.assertEqual(form["has_spoiler"], "true")
+        self.assertIn("代表 / 近期作品", form["caption"])
+        self.assertIn("森林第一集", form["caption"])
+        self.assertIn("原站作品页", form["reply_markup"])
+        self.assertIn("photo", files)
 
 
 if __name__ == "__main__":

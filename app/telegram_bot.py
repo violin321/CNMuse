@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import html as html_lib
+import json
+import os
 import re
 import secrets
 import threading
@@ -157,6 +159,92 @@ class TelegramBotService:
             raise ValueError(f"Telegram {method} 失败: {desc}")
         return body
 
+    def _api_post_multipart(
+        self,
+        method: str,
+        form_data: Dict[str, Any],
+        files: Dict[str, Any],
+        *,
+        timeout: int = 20,
+    ) -> Dict[str, Any]:
+        token = self._bot_token()
+        if not token:
+            raise ValueError("未配置 Telegram Bot Token")
+        url = f"https://api.telegram.org/bot{token}/{method}"
+        resp = requests.post(url, data=form_data, files=files, proxies=proxy_map(), timeout=timeout)
+        try:
+            body = resp.json()
+        except ValueError:
+            body = {}
+        if resp.status_code >= 400 or not isinstance(body, dict) or body.get("ok") is not True:
+            desc = str(body.get("description") or f"HTTP {resp.status_code}")[:160]
+            raise ValueError(f"Telegram {method} 失败: {desc}")
+        return body
+
+    @staticmethod
+    def _load_cover_jpeg(cover_url: str) -> Optional[bytes]:
+        raw_url = str(cover_url or "").strip()
+        if not raw_url.startswith(("https://", "http://")):
+            return None
+        try:
+            from app import database as database_module
+            from app.cover_cache import (
+                cache_path,
+                fetch_cover_as_jpeg,
+                read_cached_cover,
+                resize_cover_as_jpeg,
+                validate_cover_url,
+                write_cached_cover,
+                variant_cache_path,
+            )
+            validate_cover_url(raw_url)
+            covers_dir = os.path.join(database_module.DATA_DIR, "covers")
+            card_path = variant_cache_path(covers_dir, raw_url, "card")
+            cached = read_cached_cover(card_path)
+            if cached:
+                return cached
+            orig_path = cache_path(covers_dir, raw_url)
+            orig = read_cached_cover(orig_path)
+            if orig is None:
+                orig = fetch_cover_as_jpeg(raw_url)
+                write_cached_cover(orig_path, orig)
+            card_bytes = resize_cover_as_jpeg(orig, "card")
+            write_cached_cover(card_path, card_bytes)
+            return card_bytes
+        except Exception:
+            return None
+
+    def _send_photo_card(
+        self,
+        chat_id: str,
+        caption_html: str,
+        *,
+        cover_url: str = "",
+        reply_markup: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        photo_bytes = self._load_cover_jpeg(cover_url) if cover_url else None
+        if photo_bytes:
+            spoiler = str(get_setting("telegram_spoiler", "false") or "").strip().lower() == "true"
+            form_data: Dict[str, Any] = {
+                "chat_id": chat_id,
+                "caption": caption_html[:1000],
+                "parse_mode": "HTML",
+            }
+            if spoiler:
+                form_data["has_spoiler"] = "true"
+            if reply_markup:
+                form_data["reply_markup"] = json.dumps(reply_markup, ensure_ascii=False)
+            try:
+                self._api_post_multipart(
+                    "sendPhoto",
+                    form_data,
+                    {"photo": ("cover.jpg", photo_bytes, "image/jpeg")},
+                )
+                return
+            except Exception:
+                pass
+        self._send_html(chat_id, caption_html, reply_markup=reply_markup)
+
     def register_menu_commands(self) -> None:
         try:
             self._api_post("setMyCommands", {
@@ -267,62 +355,139 @@ class TelegramBotService:
         )
         self._send_html(chat_id, text, reply_markup=markup)
 
+    def _build_actor_buttons(self, item: Dict[str, Any], public_url: str) -> List[List[Dict[str, Any]]]:
+        rows: List[List[Dict[str, Any]]] = []
+        if not item.get("is_subscribed"):
+            tok = self.tokens.put({
+                "kind": "actor",
+                "name": item["name"],
+                "tag_url": item["tag_url"],
+                "wordpress_tag_id": item.get("wordpress_tag_id"),
+                "tag_slug": item.get("tag_slug") or "",
+                "video_count": item.get("video_count") or 0,
+            })
+            short_name = item["name"][:10]
+            rows.append([
+                {"text": f"⭐ 关注 {short_name}(今日起)", "callback_data": f"sub:{tok}:today"},
+                {"text": "📅 近30天", "callback_data": f"sub:{tok}:30_days"},
+                {"text": "📚 全部补录", "callback_data": f"sub:{tok}:all"},
+            ])
+        link_row: List[Dict[str, Any]] = []
+        if str(item.get("tag_url") or "").startswith(("https://", "http://")):
+            link_row.append({"text": "🔗 原站作品页", "url": item["tag_url"]})
+        if public_url.startswith(("https://", "http://")) and item.get("exists_locally"):
+            link_row.append({
+                "text": "👤 CNMuse 档案",
+                "url": f"{public_url}/?tab=actors&q={quote(str(item.get('canonical_name') or item['name']), safe='')}",
+            })
+        if link_row:
+            rows.append(link_row)
+        return rows
+
     def _send_actor_results(self, chat_id: str, query: str, items: List[Dict[str, Any]]) -> None:
-        lines = [f"<b>🔎 原站演员搜索：{html_lib.escape(query)}</b>\n"]
-        keyboard: List[List[Dict[str, Any]]] = []
-        for idx, item in enumerate(items, 1):
+        public_url = str(get_setting("cnmuse_public_url", "") or "").strip().rstrip("/")
+        featured = items[:3]
+        overflow = items[3:]
+
+        for item in featured:
             name = html_lib.escape(item["name"])
             status_tag = (
                 f"✅ 已关注（{html_lib.escape(item.get('subscription_start_date') or '默认')}）"
                 if item.get("is_subscribed")
                 else ("📦 本地已收录" if item.get("exists_locally") else "🆕 原站新发现")
             )
-            lines.append(f"{idx}. <b>{name}</b> · 原站 {item['video_count']} 部 · {status_tag}")
-            if not item.get("is_subscribed"):
-                tok = self.tokens.put({
-                    "kind": "actor",
-                    "name": item["name"],
-                    "tag_url": item["tag_url"],
-                    "wordpress_tag_id": item.get("wordpress_tag_id"),
-                    "tag_slug": item.get("tag_slug") or "",
-                    "video_count": item.get("video_count") or 0,
-                })
-                short_name = item["name"][:12]
-                keyboard.append([
-                    {"text": f"⭐ 关注 {short_name}(今日起)", "callback_data": f"sub:{tok}:today"},
-                    {"text": "📅 近30天", "callback_data": f"sub:{tok}:30_days"},
-                    {"text": "📚 全部补录", "callback_data": f"sub:{tok}:all"},
-                ])
-        markup = {"inline_keyboard": keyboard} if keyboard else None
-        self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
+            lines = [f"💃 <b>{name}</b> · 原站 {item['video_count']} 部 · {status_tag}"]
+            recent_works = item.get("recent_works") or []
+            if recent_works:
+                lines.append("\n🎬 <b>代表 / 近期作品：</b>")
+                for w in recent_works[:3]:
+                    w_code = html_lib.escape(str(w.get("code") or ""))
+                    w_title = html_lib.escape(str(w.get("title") or w_code)[:34])
+                    w_date = html_lib.escape(str(w.get("publish_time") or ""))
+                    date_suffix = f" ({w_date})" if w_date else ""
+                    if w_code:
+                        lines.append(f"• <code>{w_code}</code> {w_title}{date_suffix}")
+                    else:
+                        lines.append(f"• {w_title}{date_suffix}")
+            rows = self._build_actor_buttons(item, public_url)
+            markup = {"inline_keyboard": rows} if rows else None
+            self._send_photo_card(
+                chat_id,
+                "\n".join(lines),
+                cover_url=str(item.get("cover_url") or ""),
+                reply_markup=markup,
+            )
+
+        if overflow:
+            lines = [f"<b>🔎 更多演员结果：{html_lib.escape(query)}</b>\n"]
+            keyboard: List[List[Dict[str, Any]]] = []
+            for idx, item in enumerate(overflow, len(featured) + 1):
+                name = html_lib.escape(item["name"])
+                status_tag = (
+                    f"✅ 已关注（{html_lib.escape(item.get('subscription_start_date') or '默认')}）"
+                    if item.get("is_subscribed")
+                    else ("📦 本地已收录" if item.get("exists_locally") else "🆕 原站新发现")
+                )
+                lines.append(f"{idx}. <b>{name}</b> · 原站 {item['video_count']} 部 · {status_tag}")
+                if not item.get("is_subscribed"):
+                    keyboard.extend(self._build_actor_buttons(item, public_url)[:1])
+            markup = {"inline_keyboard": keyboard} if keyboard else None
+            self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
+
+    def _build_video_buttons(self, item: Dict[str, Any], public_url: str) -> List[Dict[str, Any]]:
+        code = item["code"]
+        row_btns: List[Dict[str, Any]] = []
+        if not item.get("in_emby"):
+            tok = self.tokens.put({"kind": "video", "detail_url": item["detail_url"], "code": code})
+            row_btns.append({"text": f"📥 采集转存 {code[:14]}", "callback_data": f"vid:{tok}:push"})
+            if not item.get("in_local"):
+                row_btns.append({"text": "💾 仅入库", "callback_data": f"vid:{tok}:import"})
+        elif public_url.startswith(("https://", "http://")):
+            row_btns.append({"text": f"🎬 片库查看 {code[:14]}", "url": f"{public_url}/?tab=library&q={quote(code, safe='')}"})
+        if str(item.get("detail_url") or "").startswith(("https://", "http://")):
+            row_btns.append({"text": "🔗 原站", "url": item["detail_url"]})
+        return row_btns
 
     def _send_video_results(self, chat_id: str, query: str, items: List[Dict[str, Any]]) -> None:
         public_url = str(get_setting("cnmuse_public_url", "") or "").strip().rstrip("/")
-        lines = [f"<b>🎬 原站影视搜索：{html_lib.escape(query)}</b>\n"]
-        keyboard: List[List[Dict[str, Any]]] = []
-        for idx, item in enumerate(items, 1):
+        featured = items[:3]
+        overflow = items[3:]
+
+        for item in featured:
             code = item["code"]
             actors_txt = "、".join(item.get("actors") or []) or "未知艺人"
             status_txt = "✅ 已入库 Emby" if item.get("in_emby") else ("📦 本地已收录" if item.get("in_local") else "🆕 未收录")
             exact_txt = " [精准]" if item.get("exact_code_match") else ""
-            lines.append(
-                f"{idx}. <code>{html_lib.escape(code)}</code>{exact_txt} · {html_lib.escape(item['title'][:40])}\n"
-                f"   💃 {html_lib.escape(actors_txt)} · 📅 {html_lib.escape(item.get('publish_time') or '-')} · {status_txt}"
+            caption = (
+                f"🎬 <b>{html_lib.escape(item['title'][:80])}</b>\n"
+                f"🏷 <code>{html_lib.escape(code)}</code>{exact_txt} · 📅 {html_lib.escape(item.get('publish_time') or '-')}\n"
+                f"💃 {html_lib.escape(actors_txt)} · {status_txt}"
             )
-            row_btns: List[Dict[str, Any]] = []
-            if not item.get("in_emby"):
-                tok = self.tokens.put({"kind": "video", "detail_url": item["detail_url"], "code": code})
-                row_btns.append({"text": f"📥 采集转存 {code[:14]}", "callback_data": f"vid:{tok}:push"})
-                if not item.get("in_local"):
-                    row_btns.append({"text": "💾 仅入库", "callback_data": f"vid:{tok}:import"})
-            elif public_url.startswith(("https://", "http://")):
-                row_btns.append({"text": f"🎬 片库查看 {code[:14]}", "url": f"{public_url}/?tab=library&q={quote(code, safe='')}"})
-            if item.get("detail_url", "").startswith(("https://", "http://")):
-                row_btns.append({"text": "🔗 原站", "url": item["detail_url"]})
-            if row_btns:
-                keyboard.append(row_btns)
-        markup = {"inline_keyboard": keyboard} if keyboard else None
-        self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
+            row_btns = self._build_video_buttons(item, public_url)
+            markup = {"inline_keyboard": [row_btns]} if row_btns else None
+            self._send_photo_card(
+                chat_id,
+                caption,
+                cover_url=str(item.get("cover_url") or ""),
+                reply_markup=markup,
+            )
+
+        if overflow:
+            lines = [f"<b>🎬 更多影视结果：{html_lib.escape(query)}</b>\n"]
+            keyboard: List[List[Dict[str, Any]]] = []
+            for idx, item in enumerate(overflow, len(featured) + 1):
+                code = item["code"]
+                actors_txt = "、".join(item.get("actors") or []) or "未知艺人"
+                status_txt = "✅ 已入库 Emby" if item.get("in_emby") else ("📦 本地已收录" if item.get("in_local") else "🆕 未收录")
+                lines.append(
+                    f"{idx}. <code>{html_lib.escape(code)}</code> · {html_lib.escape(item['title'][:40])}\n"
+                    f"   💃 {html_lib.escape(actors_txt)} · 📅 {html_lib.escape(item.get('publish_time') or '-')} · {status_txt}"
+                )
+                row_btns = self._build_video_buttons(item, public_url)
+                if row_btns:
+                    keyboard.append(row_btns)
+            markup = {"inline_keyboard": keyboard} if keyboard else None
+            self._send_html(chat_id, "\n".join(lines), reply_markup=markup)
 
     def _handle_smart_search(self, chat_id: str, query: str) -> None:
         try:

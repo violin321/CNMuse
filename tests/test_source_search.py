@@ -222,6 +222,62 @@ class SourceSearchCoreTests(unittest.TestCase):
         self.assertEqual(_normalize_start_date("30d"), _normalize_start_date("30_days"))
         self.assertEqual(_normalize_start_date("90d"), _normalize_start_date("90_days"))
 
+    def test_extracts_remote_covers_and_actor_recent_works(self):
+        from app.source_search import _extract_cover_from_wp_post, search_source_actors, search_source_videos
+
+        post_html = (
+            '<p><img src="https://img.madouqu.com/wp-content/uploads/2026/12/full-cover-300x169.webp" />'
+            '<img data-src="https://img.madouqu.com/wp-content/uploads/2026/12/full-cover.webp" /></p>'
+        )
+        self.assertEqual(
+            _extract_cover_from_wp_post({"content": {"rendered": post_html}}),
+            "https://img.madouqu.com/wp-content/uploads/2026/12/full-cover.webp",
+        )
+
+        def fake_get(url, params=None, headers=None, proxies=None, timeout=None):
+            p = params or {}
+            resp = Mock(status_code=200)
+            resp.raise_for_status = Mock()
+            if url.endswith("/wp-json/wp/v2/tags") and "search" in p:
+                resp.json.return_value = [
+                    {"id": 901, "name": "新人甲", "slug": "rookie-a", "count": 4, "link": "https://madouqu.com/video/tag/rookie-a/"}
+                ]
+            elif url.endswith("/wp-json/wp/v2/posts") and p.get("tags") == "901":
+                resp.json.return_value = [
+                    {
+                        "id": 1001,
+                        "slug": "tx901",
+                        "title": {"rendered": "代表作测试"},
+                        "link": "https://madouqu.com/video/tx901/",
+                        "date": "2026-12-05T10:00:00",
+                        "content": {"rendered": post_html},
+                    }
+                ]
+            elif url.endswith("/wp-json/wp/v2/posts") and "search" in p:
+                resp.json.return_value = [
+                    {
+                        "id": 1002,
+                        "slug": "tx902",
+                        "title": {"rendered": "新片测试"},
+                        "link": "https://madouqu.com/video/tx902/",
+                        "date": "2026-12-06T10:00:00",
+                        "tags": [],
+                        "content": {"rendered": post_html},
+                    }
+                ]
+            else:
+                resp.json.return_value = []
+            return resp
+
+        with patch("requests.Session.get", side_effect=fake_get):
+            a_res = search_source_actors("新人甲", limit=5)
+            v_res = search_source_videos("新片测试", limit=5)
+
+        self.assertEqual(a_res["items"][0]["cover_url"], "https://img.madouqu.com/wp-content/uploads/2026/12/full-cover.webp")
+        self.assertEqual(len(a_res["items"][0]["recent_works"]), 1)
+        self.assertEqual(a_res["items"][0]["recent_works"][0]["code"], "tx901")
+        self.assertEqual(v_res["items"][0]["cover_url"], "https://img.madouqu.com/wp-content/uploads/2026/12/full-cover.webp")
+
 
 class SourceSearchApiTests(unittest.TestCase):
     def setUp(self):
