@@ -2,7 +2,15 @@
 
 No SSH, Docker socket, or pretend direct-scrape API is involved.
 """
-from app.database import get_setting, log_event, get_db, record_collection_review, has_queued_manual_publication
+from datetime import datetime
+from app.database import (
+    get_setting,
+    log_event,
+    get_db,
+    record_collection_review,
+    record_staging_probe,
+    has_queued_manual_publication,
+)
 from app.mdc_publish_gate import (
     mark_publish_started,
     release_publish_slot,
@@ -25,20 +33,22 @@ class MDCBridge:
         """
         from app.cd2_client import CD2Client
 
-        from app.ngi_pipeline import advance, init_schema
-        with get_db() as conn:
-            init_schema(conn)
+        from app.ngi_pipeline import advance
         if advance():
             return
 
+        now_iso = datetime.now().isoformat()
         with get_db() as conn:
             pending_ids = [r[0] for r in conn.execute("""
                 SELECT id FROM videos WHERE download_status = 'success' AND mdc_status = 'pending'
                 AND NOT EXISTS (SELECT 1 FROM video_resource_batches b WHERE b.video_code=videos.code AND b.state='review')
                 AND NOT EXISTS (SELECT 1 FROM ngi_publications p WHERE p.video_id=videos.id
                     AND p.task_id=(SELECT max(d.id) FROM download_tasks d WHERE d.video_code=videos.code AND d.status='success'))
+                AND NOT EXISTS (SELECT 1 FROM staging_probes sp WHERE sp.video_id=videos.id
+                    AND sp.task_id=COALESCE((SELECT max(d.id) FROM download_tasks d WHERE d.video_code=videos.code AND d.status='success'), 0)
+                    AND sp.next_probe_at IS NOT NULL AND julianday(sp.next_probe_at) > julianday(?))
                 ORDER BY id
-            """)]
+            """, (now_iso,))]
             if not pending_ids:
                 return
             # Probe a rotating bounded batch, but the persistent publish gate
@@ -49,6 +59,9 @@ class MDCBridge:
             marks = ",".join("?" for _ in selected)
             rows = conn.execute(f"""
                 SELECT v.*,
+                       (SELECT t.id FROM download_tasks t
+                        WHERE t.video_code = v.code AND t.status = 'success'
+                        ORDER BY t.id DESC LIMIT 1) AS task_id,
                        (SELECT t.dest_folder FROM download_tasks t
                         WHERE t.video_code = v.code AND t.status = 'success'
                         ORDER BY t.id DESC LIMIT 1) AS task_dest_folder,
@@ -112,6 +125,17 @@ class MDCBridge:
                 return
             if not result.get("success"):
                 status = result.get("status")
+                with get_db() as conn:
+                    record_staging_probe(
+                        conn,
+                        v["id"],
+                        v["task_id"],
+                        dir_readable=(status != "retry"),
+                        candidate_count=int(result.get("candidate_count") or 0),
+                        probe_status=str(status or "unknown"),
+                        probe_error=str(result.get("message") or result.get("reason") or ""),
+                    )
+                    conn.commit()
                 if status == "retry" and result.get("mutation_attempted") is False:
                     # Only an explicit pre-write failure is safe to release.
                     # Unknown/move/readback failures still retain durable protection.
@@ -149,6 +173,15 @@ class MDCBridge:
                 continue
             mark_publish_started(code)
             with get_db() as conn:
+                record_staging_probe(
+                    conn,
+                    v["id"],
+                    v["task_id"],
+                    dir_readable=True,
+                    candidate_count=1,
+                    probe_status="ready",
+                    probe_error="",
+                )
                 conn.execute("UPDATE videos SET mdc_status = 'ready_for_mdc' WHERE code = ? AND mdc_status = 'pending'", (code,))
                 changed = conn.execute("SELECT changes()").fetchone()[0]
                 conn.commit()

@@ -368,6 +368,7 @@
       <template v-else-if="v">
         <h4 class="intake-detail-title">{{v.title}}</h4>
         <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
+        <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" @action="act"></issue-inspector>
         <div class="intake-detail-actions">
           <button v-if="hasAttributionWork" class="cn-control intake-button intake-primary" @click="act('attribution')">统一审核文件归属</button>
           <button v-if="eligible(v,'submit') && !detail.jobs.some(j=>['queued','running'].includes(j.status))" class="cn-control intake-button intake-primary" :disabled="busy" @click="queue('submit',[v])">{{v.stage==='transfer_failed' ? '确认后重新排队' : '排队转存'}}</button>

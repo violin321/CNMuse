@@ -25,6 +25,7 @@ STAGES = [
     ('supplement_publish', '补充内容待发布', 'attention', '已审核的同作版本或连续分段仍有文件尚未正式发布。', '打开正式发布，核对原资源和待发布文件。'),
     ('job_failed', '后台任务待核查', 'attention', '当前流程仍在等待的最近后台任务已失败。', '查看后台任务及错误；核对外部结果后再决定是否重试。'),
     ('transfer_uncertain', '转存结果待核查', 'attention', '本地已预留转存，但尚未确认远端提交结果；可能已经接收，不能直接重交。', '查看转存记录，核对远端任务与文件后再处理；防重复保护继续保留。'),
+    ('ngi_uncertain', 'NGi 提交待核查', 'attention', 'NGi 原生队列提交结果未确认；系统保留永久占位，不会自动重交。', '核对 NGi 队列记录与实际输出目录，不要解除本地保护重推。'),
     ('shared', '共享资源待确认', 'attention', '多个片库记录使用相同磁链，文件归属尚需确认。', '检查共享资源，逐个分配候选文件。'),
     ('leftovers', '剩余候选待确认', 'attention', '主片处理后仍有候选文件尚未确认归属。', '打开共享资源审核，逐个核对剩余候选；已发布或已忽略的文件不会重复处理。'),
     ('folded', '已收录 · 仅剩候选', 'folded', '主片已由 Emby 对账收录，仅剩候选归属待确认。', '可按需展开审核。'),
@@ -34,6 +35,7 @@ STAGES = [
     ('missing_magnet', '缺少磁链', 'waiting', '在当前订阅范围内，但还没有可提交的磁力链接。', '手动补充磁链，或等待源站后续更新。'),
     ('awaiting_transfer', '待提交', 'waiting', '尚未记录 CD2 接受成功。', '提交转存；重复保护和共享资源检查仍然有效。'),
     ('awaiting_file', '待落盘核验', 'processing', 'CD2 已接受，不等于离线下载完成；尚无合格主视频已落盘的确认。', '等待自动核验，或提交一次落盘检查。'),
+    ('ngi_processing', 'NGi 原生处理中', 'processing', '已交由 NGi 精确链接管道准备、排队或核验输出，不再误判为待落盘。', '等待 NGi 队列完成并自动核验输出，不要重复提交。'),
     ('awaiting_mdc', '等待刮削结果', 'processing', '主视频已准备或发布，尚未核验 MDC-NG 的最终结果。', '等待结果对账，不要重复提交。'),
     ('awaiting_metadata', '待元数据核验', 'processing', 'MDC-NG 回调尚不足以证明元数据属于当前影片。', '等待身份核验；失败时转入待处理。'),
     ('publication_processing', '补充内容发布中', 'processing', '补充文件正式发布已排队或执行中。', '等待当前发布任务，不要重复提交。'),
@@ -68,7 +70,7 @@ REMINDERS = (
     ('source_change', '来源待核对', '核对主资源与源页记录', 'ph-git-branch',
      'source_change_pending_count>0'),
     ('issues', '异常需处理', '失败、身份冲突或发布待核查', 'ph-warning-circle',
-     "stage IN ('metadata_conflict','mdc_failed','manual_review','transfer_failed','job_failed','publication_review','transfer_uncertain') OR publication_review_count>0 OR failed_job_count>0 OR mdc_status='failed' OR (unconfirmed_transfer_count>0 AND active_transfer_job_count=0) OR (download_status='failed' AND in_emby=0)"),
+     "stage IN ('metadata_conflict','mdc_failed','manual_review','transfer_failed','job_failed','publication_review','transfer_uncertain','ngi_uncertain') OR publication_review_count>0 OR failed_job_count>0 OR mdc_status='failed' OR ngi_state IN ('uncertain','blocked') OR (unconfirmed_transfer_count>0 AND active_transfer_job_count=0) OR (download_status='failed' AND in_emby=0)"),
 )
 REMINDER_FILTERS = {row[0]: '(' + row[4] + ')' for row in REMINDERS}
 
@@ -101,6 +103,19 @@ def intake_snapshot_cte():
     ), successful_tasks AS (
         SELECT video_code, MAX(id) latest_id FROM download_tasks
         WHERE status='success' GROUP BY video_code
+    ), ngi_rollup AS (
+        SELECT p.video_id, p.state ngi_state, p.error ngi_error, p.job_id ngi_job_id, p.updated_at ngi_updated_at
+        FROM ngi_publications p
+        JOIN videos v ON v.id = p.video_id
+        JOIN successful_tasks st ON st.video_code = v.code AND st.latest_id = p.task_id
+    ), probe_rollup AS (
+        SELECT sp.video_id, sp.last_probed_at probe_last_at, sp.dir_readable probe_dir_readable,
+               sp.candidate_count probe_candidate_count, sp.probe_status, sp.probe_error,
+               sp.consecutive_empty probe_consecutive_empty, sp.next_probe_at probe_next_at
+        FROM staging_probes sp
+        JOIN videos v ON v.id = sp.video_id
+        LEFT JOIN successful_tasks st ON st.video_code = v.code
+        WHERE sp.task_id = COALESCE(st.latest_id, 0)
     ), candidate_rollup AS (
         -- Only the current manifest with a reachable shared-review source.
         -- Replaced generations live in retained_resource_candidates instead.
@@ -302,12 +317,17 @@ def intake_snapshot_cte():
                 THEN 1 ELSE 0 END source_change_pending_count,
             COALESCE(tr.attempt_count,0) attempt_count,
             t.id latest_task_id,t.status latest_task_status,t.error_message latest_error,
-            t.created_at submitted_at,t.updated_at task_updated_at
+            t.created_at submitted_at,t.updated_at task_updated_at,
+            ngi.ngi_state,ngi.ngi_error,ngi.ngi_job_id,ngi.ngi_updated_at,
+            pr.probe_last_at,pr.probe_dir_readable,pr.probe_candidate_count,
+            pr.probe_status,pr.probe_error,pr.probe_consecutive_empty,pr.probe_next_at
         FROM videos v LEFT JOIN task_rollup tr ON tr.video_code=v.code
         LEFT JOIN download_tasks t ON t.id=tr.latest_id
         LEFT JOIN magnet_keys mk ON mk.id=v.id
         LEFT JOIN shared s ON s.resource_key=mk.resource_key
         LEFT JOIN group_sources gs ON gs.code=v.code
+        LEFT JOIN ngi_rollup ngi ON ngi.video_id=v.id
+        LEFT JOIN probe_rollup pr ON pr.video_id=v.id
         LEFT JOIN candidate_rollup cr ON cr.video_id=v.id AND cr.video_code=v.code
         LEFT JOIN retained_candidate_rollup retained ON retained.video_code=v.code
         LEFT JOIN source_rollup sr ON sr.video_id=v.id
@@ -323,6 +343,7 @@ def intake_snapshot_cte():
     ), classified AS (
         SELECT *, CASE
             WHEN mdc_status='metadata_conflict' THEN 'metadata_conflict'
+            WHEN ngi_state='uncertain' THEN 'ngi_uncertain'
             WHEN mdc_status='collection_review' THEN 'review'
             WHEN source_review_pending_count>0 THEN 'source_review'
             WHEN source_change_pending_count>0 THEN 'source_change'
@@ -355,6 +376,7 @@ def intake_snapshot_cte():
             WHEN download_status='failed' THEN 'transfer_failed'
             WHEN COALESCE(download_status,'pending')!='success' AND has_magnet=0 THEN 'missing_magnet'
             WHEN COALESCE(download_status,'pending')!='success' THEN 'awaiting_transfer'
+            WHEN ngi_state IN ('reserved','planned','submitting','queued','verifying') THEN 'ngi_processing'
             WHEN COALESCE(mdc_status,'none') IN ('none','pending','') THEN 'awaiting_file'
             WHEN mdc_status='fallback_cleaned' THEN 'mdc_failed'
             WHEN mdc_status='success' THEN 'awaiting_emby'
@@ -382,17 +404,97 @@ def register_intake_functions(conn):
     conn.create_function('safe_staging', 2, safe_staging, deterministic=True)
 
 
+MANUAL_REVIEW_DIAGNOSTICS = {
+    'stale_supplement_batch': (
+        '旧主资源遗留补充批次',
+        '尚未完成的补充批次对应旧主资源；现有审核无法直接确认，请先核查主资源和历史批次。',
+        '打开「资源与补充」核查历史补充批次，确认不需要或完成收尾。',
+        'resources',
+    ),
+    'unarchived_collection': (
+        '未归档合集',
+        '本片已识别为合集，但尚未走合集归档流程，不能作为普通单片自动刮削。',
+        '核对资源后点击「归档合集」，若误判为合集请检查标题与暂存文件。',
+        'archive',
+    ),
+    'invalid_candidate_source': (
+        '剩余候选路径异常',
+        '本片已入库，但剩余候选对应的暂存目录或候选路径未通过安全校验。',
+        '打开「统一审核文件归属」或「原资源信息与预览」核查候选记录。',
+        'attribution',
+    ),
+    'publish_gate_blocked': (
+        '串行发布锁占位中',
+        '本片当前占用全局串行发布锁且仍有剩余候选，需等待发布回调或超时释放。',
+        '先观察后台任务与日志，等待发布锁释放后再处理剩余候选。',
+        'jobs',
+    ),
+    'unknown_mdc_status': (
+        '非标准刮削状态',
+        '本地记录了非标准的刮削状态值，系统无法自动归类。',
+        '核对 CD2 文件与 Emby 实际收录情况后，通过「人工校正状态」纠正。',
+        'status',
+    ),
+    'fallback_other': (
+        '未归类状态',
+        '当前本地状态组合未命中标准阶段规则，需要结合实际文件核查。',
+        '先看「原资源信息与预览」和「转存记录」，确认外部真实状态后再处理。',
+        'preview',
+    ),
+}
+
+
+def _classify_manual_reason(item):
+    if item.get('supplement_stale_review_count', 0):
+        return 'stale_supplement_batch'
+    mdc_status = item.get('mdc_status')
+    known_mdc = {'none', 'pending', 'ready_for_mdc', 'verification_pending', 'success', 'fallback_cleaned', 'collection_archived', '', None}
+    if mdc_status not in known_mdc:
+        return 'unknown_mdc_status'
+    if item.get('leftover_candidate_count', 0) and item.get('in_emby'):
+        if item.get('invalid_candidate_source'):
+            return 'invalid_candidate_source'
+        if item.get('publish_gate_active'):
+            return 'publish_gate_blocked'
+    if item.get('media_type') == 'collection' and mdc_status != 'collection_archived':
+        return 'unarchived_collection'
+    return 'fallback_other'
+
+
 def annotate_intake(row):
     item = dict(row)
     item.update({k: v for k, v in META[item['stage']].items() if k != 'id'})
+    item['manual_reason'] = None
+    item['manual_reason_label'] = ''
+    item['recommended_action'] = None
     if item['stage'] == 'leftovers':
         item['reason'] = f"当前资源仍有 {item['leftover_candidate_count']} 个候选文件待确认归属；主片的刮削和入库记录保留。"
     elif item['stage'] == 'supplement_review':
         item['reason'] = f"有 {item['supplement_pending_count']} 条补充资源尚未完成本批审核；原片入库记录保留。"
     elif item['stage'] == 'supplement_publish':
         item['reason'] = f"仍有 {item['supplement_publishable_count']} 个已审核文件尚未正式发布；重复、暂缓及已发布文件不重复计入。"
-    elif item['stage'] == 'manual_review' and item.get('supplement_stale_review_count', 0):
-        item['reason'] = '尚未完成的补充批次对应旧主资源；现有审核无法直接确认，请先核查主资源和历史批次。'
+    elif item['stage'] == 'manual_review':
+        reason_code = _classify_manual_reason(item)
+        title, reason_text, next_text, rec_action = MANUAL_REVIEW_DIAGNOSTICS[reason_code]
+        item['manual_reason'] = reason_code
+        item['manual_reason_label'] = title
+        item['reason'] = reason_text
+        item['next_step'] = next_text
+        item['recommended_action'] = rec_action
+    elif item['stage'] == 'metadata_conflict' and item.get('ngi_state') == 'blocked':
+        err = item.get('ngi_error') or 'native_blocked'
+        item['reason'] = f"NGi 原生发布受阻（{err}）；已保留永久占位，不会自动重交。"
+    elif item['stage'] == 'ngi_uncertain':
+        err = item.get('ngi_error') or 'enqueue_result_unknown_no_replay'
+        item['reason'] = f"NGi 原生提交结果不明（{err}）；系统保留占位且不自动重发。"
+    elif item['stage'] == 'awaiting_file' and item.get('probe_last_at'):
+        probed_at = str(item['probe_last_at']).replace('T', ' ')[:16]
+        readable = '目录可读' if item.get('probe_dir_readable') else '目录不可读/未就绪'
+        cand_cnt = int(item.get('probe_candidate_count') or 0)
+        empty_n = int(item.get('probe_consecutive_empty') or 0)
+        next_at = str(item.get('probe_next_at') or '').replace('T', ' ')[:16]
+        extra = f"（已连续空目录 {empty_n} 次" + (f"，下次自动复查 {next_at}" if next_at else "") + "）" if empty_n else ""
+        item['reason'] = f"最近探测于 {probed_at}：{readable}，合格主视频 {cand_cnt} 个{extra}。"
     item['progress_percent'] = None  # No remote progress snapshot is currently persisted.
     return item
 

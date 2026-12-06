@@ -5256,6 +5256,7 @@
     if (typeof window !== 'undefined' && window.CNMuseWorkbench) app.component('intake-workbench', window.CNMuseWorkbench);
     if (typeof window !== 'undefined' && window.CNMuseGroupReview) app.component('group-review', window.CNMuseGroupReview);
     if (typeof window !== 'undefined' && window.CNMuseAttributionReview) app.component('attribution-review', window.CNMuseAttributionReview);
+    if (typeof window !== 'undefined' && window.CNMuseIssueInspector) app.component('issue-inspector', window.CNMuseIssueInspector);
     console.log('MOUNTING APP...');
     app.mount('#app');
     console.log('MOUNT SUCCESSFUL!');

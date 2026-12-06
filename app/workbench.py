@@ -239,5 +239,30 @@ def workbench_detail(code: str):
         active_jobs = _job_rows(conn, code=code, active_only=True)
         item['active_job'] = active_jobs[0] if active_jobs else None
         candidates = [dict(r) for r in conn.execute('SELECT name,state,assigned_code FROM collection_candidates WHERE video_id=? ORDER BY id LIMIT 30', (row['id'],))]
-    return dict(video=item, actors=actors, attempts=attempts, jobs=jobs, candidates=candidates,
-                history_limit=30, snapshot_at=datetime.now().isoformat(timespec='seconds'))
+        latest_success = conn.execute(
+            "SELECT id FROM download_tasks WHERE video_code=? AND status='success' ORDER BY id DESC LIMIT 1",
+            (code,),
+        ).fetchone()
+        latest_task_id = int(latest_success['id']) if latest_success else 0
+        ngi_row = conn.execute(
+            """SELECT id,task_id,state,job_id,error,prepare_failures,created_at,updated_at
+               FROM ngi_publications WHERE video_id=? AND task_id=? LIMIT 1""",
+            (row['id'], latest_task_id),
+        ).fetchone() if latest_task_id else None
+        probe_row = conn.execute(
+            """SELECT task_id,last_probed_at,dir_readable,candidate_count,probe_status,
+                      probe_error,consecutive_empty,next_probe_at
+               FROM staging_probes WHERE video_id=? AND task_id=? LIMIT 1""",
+            (row['id'], latest_task_id),
+        ).fetchone()
+    return dict(
+        video=item,
+        actors=actors,
+        attempts=attempts,
+        jobs=jobs,
+        candidates=candidates,
+        ngi_publication=dict(ngi_row) if ngi_row else None,
+        staging_probe=dict(probe_row) if probe_row else None,
+        history_limit=30,
+        snapshot_at=datetime.now().isoformat(timespec='seconds'),
+    )

@@ -437,6 +437,22 @@ def init_db():
         """)
         from app.notifications import init_schema as init_notification_schema
         init_notification_schema(conn)
+        from app.ngi_pipeline import init_schema as init_ngi_schema
+        init_ngi_schema(conn)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS staging_probes (
+            video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+            task_id INTEGER NOT NULL DEFAULT 0,
+            last_probed_at TEXT NOT NULL,
+            dir_readable INTEGER NOT NULL DEFAULT 0,
+            candidate_count INTEGER NOT NULL DEFAULT 0,
+            probe_status TEXT NOT NULL DEFAULT 'unknown',
+            probe_error TEXT NOT NULL DEFAULT '',
+            consecutive_empty INTEGER NOT NULL DEFAULT 0,
+            next_probe_at TEXT,
+            PRIMARY KEY (video_id, task_id)
+        );
+        """)
         
         # 兼容数据库升级
         cursor.execute("PRAGMA table_info(actors);")
@@ -1266,6 +1282,81 @@ def get_background_job_summary() -> Dict[str, int]:
     with get_db() as conn:
         rows = conn.execute("SELECT status, COUNT(*) AS count FROM background_jobs GROUP BY status").fetchall()
     return {row["status"]: int(row["count"]) for row in rows}
+
+
+_STAGING_PROBE_BACKOFF_SECONDS = (0, 0, 300, 1800, 21600, 86400)
+
+
+def record_staging_probe(
+    conn: sqlite3.Connection,
+    video_id: int,
+    task_id: Optional[int],
+    *,
+    dir_readable: bool,
+    candidate_count: int = 0,
+    probe_status: str = "unknown",
+    probe_error: str = "",
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Persist one CD2 staging probe observation with stepped empty-dir backoff.
+
+    Fast downloads keep normal 60s cadence for the first two probes; repeated
+    empty directories back off 5m -> 30m -> 6h -> 24h so dead tasks do not
+    starve fresh work.
+    """
+    tid = int(task_id or 0)
+    stamp_dt = now or datetime.now()
+    stamp = stamp_dt.isoformat()
+    existing = conn.execute(
+        "SELECT consecutive_empty FROM staging_probes WHERE video_id = ? AND task_id = ?",
+        (video_id, tid),
+    ).fetchone()
+    prev_empty = int(existing["consecutive_empty"]) if existing else 0
+    if probe_status == "waiting":
+        empty_count = prev_empty + 1
+        backoff = _STAGING_PROBE_BACKOFF_SECONDS[
+            min(empty_count - 1, len(_STAGING_PROBE_BACKOFF_SECONDS) - 1)
+        ]
+        next_at = (stamp_dt + timedelta(seconds=backoff)).isoformat() if backoff > 0 else None
+    else:
+        empty_count = 0
+        next_at = None
+    conn.execute(
+        """INSERT INTO staging_probes(
+               video_id, task_id, last_probed_at, dir_readable, candidate_count,
+               probe_status, probe_error, consecutive_empty, next_probe_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(video_id, task_id) DO UPDATE SET
+               last_probed_at = excluded.last_probed_at,
+               dir_readable = excluded.dir_readable,
+               candidate_count = excluded.candidate_count,
+               probe_status = excluded.probe_status,
+               probe_error = excluded.probe_error,
+               consecutive_empty = excluded.consecutive_empty,
+               next_probe_at = excluded.next_probe_at""",
+        (
+            video_id,
+            tid,
+            stamp,
+            1 if dir_readable else 0,
+            max(0, int(candidate_count or 0)),
+            str(probe_status or "unknown"),
+            str(probe_error or "")[:300],
+            empty_count,
+            next_at,
+        ),
+    )
+    return {
+        "video_id": video_id,
+        "task_id": tid,
+        "last_probed_at": stamp,
+        "dir_readable": bool(dir_readable),
+        "candidate_count": max(0, int(candidate_count or 0)),
+        "probe_status": str(probe_status or "unknown"),
+        "probe_error": str(probe_error or "")[:300],
+        "consecutive_empty": empty_count,
+        "next_probe_at": next_at,
+    }
 
 
 
