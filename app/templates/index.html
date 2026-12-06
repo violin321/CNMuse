@@ -4387,6 +4387,17 @@
       </div>
     </transition>
 
+    <attribution-review
+      :show="attributionReview.show"
+      :code="attributionReview.code"
+      :initial-tab="attributionReview.tab"
+      :initial-mode="attributionReview.mode"
+      @close="closeAttributionReview"
+      @mutated="onAttributionMutated"
+      @fallback="openAttributionFallback"
+      @notify="showToast($event.message, $event.type || 'info')">
+    </attribution-review>
+
     <!-- Apple Native Toast Stack -->
     <div class="fixed bottom-18 sm:bottom-6 right-4 sm:right-6 z-[110] flex flex-col space-y-2 pointer-events-none">
       <transition-group name="toast">
@@ -4447,6 +4458,7 @@
   </script>
 
   <script defer src="/static/group-review.js?v={{ASSET_VERSION}}"></script>
+  <script defer src="/static/attribution-review.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/workbench.js?v={{ASSET_VERSION}}"></script>
   <script defer src="/static/app.js?v={{ASSET_VERSION}}"></script>
 </body>

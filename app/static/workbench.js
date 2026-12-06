@@ -108,6 +108,14 @@
       const hasSupplementPublication = computed(() => Number(v.value?.supplement_publishable_count || 0)
         + Number(v.value?.publication_review_count || 0) + Number(v.value?.publication_pending_count || 0)
         + Number(v.value?.publication_awaiting_emby_count || 0) > 0);
+      const hasAttributionWork = computed(() => !!v.value && (
+        v.value.stage === 'review'
+        || Number(v.value.shared_review_pending_count || 0) > 0
+        || Number(v.value.leftover_candidate_count || 0) > 0
+        || Number(v.value.supplement_pending_count || 0) > 0
+        || Number(v.value.supplement_publishable_count || 0) > 0
+        || Number(v.value.publication_review_count || 0) > 0
+      ));
       const shortCodeReviewable = computed(() => v.value && !v.value.in_emby && v.value.media_type !== 'collection'
         && (['failed','metadata_conflict'].includes(v.value.mdc_status) || v.value.mdc_parser_code)
         && (!/^[a-z]{2,12}-?\d{2,8}(?:-\d{1,3})?$/i.test(v.value.code || '') || v.value.mdc_parser_code));
@@ -259,7 +267,7 @@
         window.visualViewport?.removeEventListener('resize', positionFilterMenu);
         disposed = true; if (previousOverflow !== undefined) document.body.style.overflow = previousOverflow; invalidate(); ++detailId; detailController?.abort(); clearInterval(timer); mediaQuery?.removeEventListener('change', updateMobile); });
       return { filter, data, groups, activeGroup, activeLabel, selected, selectedItems, submitCount, inspectCount, canSelect, selectableCodes, allSelected, pages,
-        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, shortCodeReviewable, panel, mobile,
+        loading, error, busy, outcome, detail, selectedCode, detailLoading, detailError, v, sourceCount, hasSupplementPublication, hasAttributionWork, shortCodeReviewable, panel, mobile,
         filterMenu, filterMenuQuery, filterMenuPanel, filterMenuStyle, filterMenuTitle, filterOptions, hasFilters, activeSort, activeReminder, visibleReminders,
         toggleFilterMenu, closeFilterMenu, pickFilter, resetFilters,
         moment, stateLabel, mdcLabels, count, eligible, choose, chooseReminder, showAllReminders, toggle, toggleAll, goPage, refresh, openDetail, closeDetail, panelKey, act, queue, emit };
@@ -361,6 +369,7 @@
         <h4 class="intake-detail-title">{{v.title}}</h4>
         <div class="intake-diagnosis" :class="v.group"><span class="intake-status" :class="v.group">{{v.label}}</span><p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p></div>
         <div class="intake-detail-actions">
+          <button v-if="hasAttributionWork" class="cn-control intake-button intake-primary" @click="act('attribution')">统一审核文件归属</button>
           <button v-if="eligible(v,'submit') && !detail.jobs.some(j=>['queued','running'].includes(j.status))" class="cn-control intake-button intake-primary" :disabled="busy" @click="queue('submit',[v])">{{v.stage==='transfer_failed' ? '确认后重新排队' : '排队转存'}}</button>
           <button v-if="eligible(v,'inspect') && !detail.jobs.some(j=>['queued','running'].includes(j.status))" class="cn-control intake-button intake-primary" :disabled="busy" @click="queue('inspect',[v])">核查已落盘文件</button>
           <button v-if="v.stage==='review'" class="cn-control intake-button intake-primary" @click="act('review')">预览并审核候选</button>

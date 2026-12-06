@@ -285,6 +285,7 @@
           fetchTasks(1); ensureRead('taskActors', fetchTaskActors);
         };
         const handleWorkbenchAction = async (action, video) => {
+          if (action === 'attribution') return openAttributionReview(video);
           if (action === 'review') return openCollectionReview(video);
           if (action === 'resources') return openSourceResources(video);
           if (action === 'publication') return openSupplementPublication(video, null, video.supplement_publish_batch_id || 0);
@@ -2577,7 +2578,29 @@
           note: ''
         });
 
-        const workbenchOverlayOpen = computed(() => workbenchPreview.show || collectionReview.show || sharedResourceReview.show
+        const attributionReview = reactive({ show: false, code: '', video: null, tab: '', mode: '' });
+        const openAttributionReview = (video, tab = '', mode = '') => {
+          if (!video?.code) return;
+          Object.assign(attributionReview, { show: true, code: video.code, video, tab, mode });
+        };
+        const closeAttributionReview = () => {
+          attributionReview.show = false;
+        };
+        const onAttributionMutated = (data) => {
+          if (data?.job_id) noteQueuedJob(data, 'attribution_review', { code: attributionReview.code });
+          workbenchRevision.value++;
+          fetchStats();
+          if (currentTab.value === 'videos') fetchVideos(videoFilter.page);
+        };
+        const openAttributionFallback = (kind) => {
+          const video = attributionReview.video || { code: attributionReview.code };
+          attributionReview.show = false;
+          if (kind === 'review') return openCollectionReview(video);
+          if (kind === 'shared') return openSharedResource(video);
+          if (kind === 'publication') return openSupplementPublication(video);
+        };
+
+        const workbenchOverlayOpen = computed(() => workbenchPreview.show || attributionReview.show || collectionReview.show || sharedResourceReview.show
           || leftoverReview.show || resourceReplacement.show || sourceResources.show || supplementPublication.show
           || videoMagnetEditor.show || videoStatusEditor.show || mdcShortCodeReview.show);
 
@@ -4939,6 +4962,7 @@
           toggleThemeNext,
           currentTab,
           taskHistoryVisible, workbenchRequest, workbenchRevision, workbenchOverlayOpen, openWorkbench, openTaskHistory, handleWorkbenchAction, noteQueuedJob,
+          attributionReview, openAttributionReview, closeAttributionReview, onAttributionMutated, openAttributionFallback,
           actorProfile,
           actorProfileStages,
           actorIdentity, actorIdentityDialogRef, actorIdentityAliases, actorIdentitySources, actorIdentitySourceCount,
@@ -5231,6 +5255,7 @@
     });
     if (typeof window !== 'undefined' && window.CNMuseWorkbench) app.component('intake-workbench', window.CNMuseWorkbench);
     if (typeof window !== 'undefined' && window.CNMuseGroupReview) app.component('group-review', window.CNMuseGroupReview);
+    if (typeof window !== 'undefined' && window.CNMuseAttributionReview) app.component('attribution-review', window.CNMuseAttributionReview);
     console.log('MOUNTING APP...');
     app.mount('#app');
     console.log('MOUNT SUCCESSFUL!');

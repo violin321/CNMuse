@@ -3001,6 +3001,303 @@ def _queue_collection_review(code: str, payload: CollectionReviewResolveModel):
     return {'success':True, 'queued':True, 'job_id':job['id'], 'duplicate':job['duplicate'], 'message':message}
 
 
+class AttributionRefreshModel(BaseModel):
+    source_kind: Literal["collection_review", "leftovers", "supplement"]
+    source_code: Optional[str] = Field(default=None, max_length=100)
+    resource_id: int = Field(default=0, ge=0, le=2**63 - 1)
+    batch_id: Optional[int] = Field(default=None, gt=0)
+
+
+class AttributionIgnoreItemModel(BaseModel):
+    source_code: str = Field(min_length=1, max_length=100)
+    resource_id: int = Field(default=0, ge=0, le=2**63 - 1)
+    candidate_id: int = Field(gt=0, le=2**63 - 1)
+
+
+class AttributionApplyModel(BaseModel):
+    operation: Literal[
+        "collection_resolve",
+        "shared_confirm",
+        "group_assign",
+        "leftover_ignore",
+        "leftover_assign",
+        "supplement_decide",
+        "supplement_finish",
+        "supplement_publish_plan",
+        "supplement_publish_confirm",
+        "supplement_publish_resume",
+    ]
+    role: Optional[Literal["main", "part", "alternative", "assign", "collection", "ignore", "defer"]] = None
+    ignore_kind: Literal["duplicate", "unrelated"] = "duplicate"
+    review_revision: Optional[str] = None
+    source_code: Optional[str] = Field(default=None, max_length=100)
+    resource_id: int = Field(default=0, ge=0, le=2**63 - 1)
+    target_code: Optional[str] = Field(default=None, max_length=100)
+    candidate_path: Optional[str] = Field(default=None, max_length=1000)
+    candidate_paths: List[str] = Field(default_factory=list, max_length=500)
+    candidate_ids: List[int] = Field(default_factory=list, max_length=200)
+    ignore_items: List[AttributionIgnoreItemModel] = Field(default_factory=list, max_length=200)
+    request_id: Optional[str] = Field(default=None, max_length=80)
+    decisions: List[GroupDecision] = Field(default_factory=list, max_length=500)
+    publish_after_assign: bool = False
+    member_id: Optional[int] = Field(default=None, gt=0)
+    batch_id: Optional[int] = Field(default=None, gt=0)
+    publication_id: Optional[str] = Field(default=None, max_length=80)
+    kind: Optional[Literal["append", "replace", "merge_parts"]] = None
+    layout: Optional[Literal["single", "parts"]] = None
+    selected: List[Dict[str, Any]] = Field(default_factory=list, max_length=200)
+    confirmed: bool = False
+    finish_batch: bool = False
+    note: str = Field(default="", max_length=500)
+
+
+def _read_attribution_workspace(code: str, *, batch_id: int | None = None,
+                                supplement_override: dict | None = None,
+                                primary_files: dict | None = None,
+                                incorporated_files: list | None = None):
+    from app.file_attribution import build_attribution_workspace
+    from app.supplemental_resources import snapshot as supplement_snapshot_fn
+    from app.supplement_publication import _row as publication_row, _active_provenance
+
+    with get_db() as conn:
+        conn.execute('BEGIN')
+        video = conn.execute("SELECT * FROM videos WHERE code = ?", (code,)).fetchone()
+        if not video:
+            raise HTTPException(status_code=404, detail="视频不存在")
+        video_dict = dict(video)
+
+        collection_data = None
+        if video_dict.get("mdc_status") == "collection_review":
+            try:
+                collection_data = get_collection_review(code)
+            except HTTPException:
+                collection_data = None
+
+        shared_data = _shared_resource_records(conn, code)
+        group_data = _group_review(conn, code) if (shared_data.get("candidates") or shared_data.get("shared")) else None
+        sup_batches = [
+            dict(row) for row in conn.execute(
+                "SELECT id, state, created_at FROM supplement_batches WHERE video_id=? ORDER BY id DESC",
+                (video_dict["id"],),
+            )
+        ]
+        pub_plans = [
+            publication_row(conn, code, row["id"])
+            for row in conn.execute(
+                "SELECT id FROM supplement_publications WHERE video_id=? ORDER BY created_at DESC, id DESC",
+                (video_dict["id"],),
+            )
+        ]
+        if incorporated_files is None:
+            provenance = _active_provenance(conn, video_dict["id"])
+            incorporated_files = [
+                {"member_id": mid, "path": p}
+                for mid, p in sorted({(ref["member_id"], ref["path"]) for refs in provenance.values() for ref in refs})
+            ]
+
+    sup_data = supplement_override
+    if sup_data is None and (sup_batches or batch_id):
+        try:
+            sup_data = supplement_snapshot_fn(code, inspect=False, batch_id=batch_id)
+        except ValueError:
+            sup_data = None
+
+    return build_attribution_workspace(
+        video=video_dict,
+        collection_review=collection_data,
+        shared_records=shared_data,
+        group_review=group_data,
+        supplement_snapshot=sup_data,
+        supplement_batches=sup_batches,
+        publication_plans=pub_plans,
+        primary_files=primary_files,
+        incorporated_files=incorporated_files,
+    )
+
+
+@app.get("/api/videos/{code}/attribution")
+def get_video_attribution(code: str, batch_id: int | None = Query(default=None, gt=0)):
+    """Pure read-only unified file-attribution workspace snapshot (zero CD2 RPCs)."""
+    return _read_attribution_workspace(code, batch_id=batch_id)
+
+
+@app.post("/api/videos/{code}/attribution/refresh")
+def refresh_video_attribution(code: str, payload: AttributionRefreshModel):
+    """Explicitly scan CD2 for one attribution source and return the updated workspace."""
+    if payload.source_kind == "collection_review":
+        refreshed = refresh_collection_review(code)
+        workspace = _read_attribution_workspace(code, batch_id=payload.batch_id)
+        return {"success": True, "source_kind": "collection_review", "refresh": refreshed, "workspace": workspace}
+
+    if payload.source_kind == "leftovers":
+        target_source = (payload.source_code or code).strip()
+        refreshed = refresh_collection_leftovers(target_source, resource_id=payload.resource_id)
+        workspace = _read_attribution_workspace(code, batch_id=payload.batch_id)
+        return {"success": True, "source_kind": "leftovers", "refresh": refreshed, "workspace": workspace}
+
+    if payload.source_kind == "supplement":
+        from app.supplement_publication import listing as publication_listing
+        try:
+            listed = publication_listing(code, batch_id=payload.batch_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404 if "不存在" in str(exc) else 409, detail=str(exc)) from exc
+        workspace = _read_attribution_workspace(
+            code,
+            batch_id=payload.batch_id,
+            supplement_override=listed.get("supplements"),
+            primary_files=listed.get("primary_files"),
+            incorporated_files=listed.get("incorporated_files"),
+        )
+        return {"success": True, "source_kind": "supplement", "refresh": listed, "workspace": workspace}
+
+    raise HTTPException(status_code=422, detail="不支持的刷新来源")
+
+
+@app.post("/api/videos/{code}/attribution/apply")
+def apply_video_attribution(code: str, payload: AttributionApplyModel):
+    """Dispatch a unified file-attribution decision through existing guarded flows."""
+    from app.file_attribution import batch_ignore_leftovers, map_supplement_role_to_decision
+
+    op = payload.operation
+    if op == "collection_resolve":
+        role_map = {"main": "single", "part": "multipart", "collection": "collection"}
+        action = role_map.get(payload.role or "")
+        if not action:
+            raise HTTPException(status_code=422, detail="多视频审核仅支持正片、分段或合集归档")
+        if not payload.review_revision or len(payload.review_revision) != 64:
+            raise HTTPException(status_code=422, detail="缺少有效的审核版本标识，请刷新后重试")
+        return _queue_collection_review(
+            code,
+            CollectionReviewResolveModel(
+                review_revision=payload.review_revision,
+                action=action,
+                candidate_path=payload.candidate_path or (payload.candidate_paths[0] if len(payload.candidate_paths) == 1 else None),
+                candidate_paths=payload.candidate_paths if action == "multipart" else None,
+            ),
+        )
+
+    if op == "shared_confirm":
+        role_map = {"main": "single", "part": "multipart"}
+        action = role_map.get(payload.role or "")
+        if not action:
+            raise HTTPException(status_code=422, detail="共享资源确认仅支持正片（单片）或分段")
+        if not payload.source_code or not payload.review_revision or not payload.candidate_ids:
+            raise HTTPException(status_code=422, detail="缺少来源番号、审核版本或候选文件")
+        return confirm_shared_resource(
+            code,
+            SharedResourceConfirmModel(
+                source_code=payload.source_code,
+                resource_id=payload.resource_id,
+                review_revision=payload.review_revision,
+                candidate_ids=payload.candidate_ids,
+                action=action,
+            ),
+        )
+
+    if op == "group_assign":
+        if not payload.request_id or not payload.decisions:
+            raise HTTPException(status_code=422, detail="缺少请求编号或分配决定")
+        return assign_shared_group(code, GroupAssignment(request_id=payload.request_id, decisions=payload.decisions))
+
+    if op == "leftover_ignore":
+        items = [item.model_dump() for item in payload.ignore_items]
+        if not items and payload.candidate_ids:
+            src = (payload.source_code or code).strip()
+            items = [
+                {"source_code": src, "resource_id": payload.resource_id, "candidate_id": cid}
+                for cid in payload.candidate_ids
+            ]
+        try:
+            return batch_ignore_leftovers(items)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if op == "leftover_assign":
+        src = (payload.source_code or code).strip()
+        target = (payload.target_code or "").strip()
+        if not target or not payload.candidate_ids:
+            raise HTTPException(status_code=422, detail="缺少目标番号或候选文件")
+        assigned = assign_collection_leftovers(
+            src,
+            CollectionCandidateAssignModel(candidate_ids=payload.candidate_ids, target_code=target),
+            resource_id=payload.resource_id,
+        )
+        if not payload.publish_after_assign:
+            return assigned
+        pub_action = "multipart" if payload.role == "part" or len(payload.candidate_ids) > 1 else "single"
+        published = publish_assigned_collection_leftovers(
+            src,
+            CollectionCandidatePublishModel(
+                candidate_ids=payload.candidate_ids,
+                target_code=target,
+                action=pub_action,
+            ),
+            resource_id=payload.resource_id,
+        )
+        return {**published, "assigned": assigned}
+
+    if op == "supplement_decide":
+        if not payload.member_id or not payload.review_revision or not payload.role:
+            raise HTTPException(status_code=422, detail="缺少补充资源编号、版本或角色")
+        try:
+            decision = map_supplement_role_to_decision(payload.role, ignore_kind=payload.ignore_kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        result = decide_supplement_resource(
+            code,
+            payload.member_id,
+            SupplementDecisionModel(
+                revision=payload.review_revision,
+                decision=decision,
+                selected_paths=payload.candidate_paths,
+                note=payload.note,
+            ),
+        )
+        if payload.finish_batch and result.get("revision"):
+            finished = finish_supplement_resources(code, SupplementFinishModel(revision=result["revision"]))
+            return {**finished, "decision": result}
+        return result
+
+    if op == "supplement_finish":
+        if not payload.review_revision:
+            raise HTTPException(status_code=422, detail="缺少补充批次版本标识")
+        return finish_supplement_resources(code, SupplementFinishModel(revision=payload.review_revision))
+
+    if op == "supplement_publish_plan":
+        if not payload.batch_id or not payload.review_revision or not payload.kind or not payload.layout:
+            raise HTTPException(status_code=422, detail="缺少补充发布计划参数")
+        return plan_supplement_publication(
+            code,
+            SupplementPublicationPlanModel(
+                batch_id=payload.batch_id,
+                revision=payload.review_revision,
+                kind=payload.kind,
+                layout=payload.layout,
+                selected=payload.selected,
+            ),
+        )
+
+    if op == "supplement_publish_confirm":
+        if not payload.publication_id or not payload.review_revision:
+            raise HTTPException(status_code=422, detail="缺少发布计划编号或版本标识")
+        return confirm_supplement_publication(
+            code,
+            payload.publication_id,
+            SupplementPublicationConfirmModel(revision=payload.review_revision, confirmed=payload.confirmed),
+        )
+
+    if op == "supplement_publish_resume":
+        if not payload.publication_id or not payload.review_revision:
+            raise HTTPException(status_code=422, detail="缺少发布计划编号或版本标识")
+        return resume_supplement_publication(
+            code,
+            payload.publication_id,
+            SupplementPublicationConfirmModel(revision=payload.review_revision, confirmed=payload.confirmed),
+        )
+
+    raise HTTPException(status_code=422, detail="不支持的审核操作")
+
+
 @app.post("/api/videos/{code}/organize")
 def organize_video_files(code: str):
     """将单片整理放入可恢复队列，避免请求中断造成半完成状态。"""
