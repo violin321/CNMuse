@@ -2,7 +2,7 @@
 
 CNMuse 是一套面向自托管媒体库环境的**艺人订阅、影片发现、资源归属审核与入库对账工作台**，支持 `linux/amd64` 和 `linux/arm64`。
 
-完整文档与使用手册（Wiki）：[GitHub · violin321/CNMuse](https://github.com/violin321/CNMuse)
+源代码：[GitHub · violin321/CNMuse](https://github.com/violin321/CNMuse) · 完整使用手册：[CNMuse Wiki](https://github.com/violin321/CNMuse/wiki)
 
 > 本镜像不包含任何影视内容、网盘账号或第三方刮削服务；请遵守所在地区法律及各服务使用条款。
 
@@ -59,3 +59,7 @@ docker compose up -d --no-deps cnmuse
 ```
 
 升级后核对 `/healthz` 返回版本、登录状态与任务队列，勿为了部署强行中断正在执行的整理/发布任务。
+
+## 许可证
+
+本项目基于 **[GNU GPL v3.0](https://github.com/violin321/CNMuse/blob/main/LICENSE)** 开源发布。
