@@ -21,3 +21,7 @@ node_modules/
 dist/
 .mcp.env
 .mcp.env.*
+.pytest_cache/
+.github/
+tests/
+docs/superpowers/

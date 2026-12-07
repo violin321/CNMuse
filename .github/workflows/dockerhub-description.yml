@@ -1,0 +1,45 @@
+name: Update Docker Hub Overview
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - docs/DOCKERHUB.md
+      - .github/workflows/dockerhub-description.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-overview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker Hub credentials
+        id: creds
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "::error::Missing DOCKERHUB_USERNAME or DOCKERHUB_TOKEN repository secrets."
+              exit 1
+            fi
+            echo "::warning::DOCKERHUB_USERNAME / DOCKERHUB_TOKEN secrets are not configured; skipping Docker Hub Overview sync."
+          fi
+
+      - name: Publish Docker Hub Overview
+        if: steps.creds.outputs.configured == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: violin321/cnmuse
+          short-description: "CNMuse 影视订阅、归属审核与媒体库对账工作台 (CD2 / MDC-NG / Emby / Telegram)"
+          readme-filepath: ./docs/DOCKERHUB.md

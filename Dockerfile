@@ -9,6 +9,11 @@ COPY app/static ./app/static
 RUN pnpm build:css
 
 FROM python:3.11-slim
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="CNMuse" \
+      org.opencontainers.image.description="CNMuse 影视订阅、资源审核与媒体库对账工作台" \
+      org.opencontainers.image.source="https://github.com/violin321/CNMuse" \
+      org.opencontainers.image.revision="${VCS_REF}"
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
