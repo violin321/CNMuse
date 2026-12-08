@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 
 
-DEFAULT_VERSION = "1.22.5"
+DEFAULT_VERSION = "1.22.6"
 APP_VERSION = (os.getenv("CNMUSE_VERSION") or DEFAULT_VERSION).strip() or DEFAULT_VERSION
 RELEASE_CHANNEL = (os.getenv("CNMUSE_RELEASE_CHANNEL") or "stable").strip() or "stable"
 BUILD_ID = (os.getenv("CNMUSE_BUILD") or "source").strip() or "source"

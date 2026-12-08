@@ -398,7 +398,22 @@
           { id: 'empty', label: '暂无作品', icon: 'icon-folder-open' },
           { id: 'all', label: '全部', icon: 'icon-layers' }
         ];
-        const actorFilter = reactive({ q: '', subscribed_only: false, segment: 'active', page: 1, limit: 30 });
+        const actorFilter = reactive({ q: '', subscribed_only: false, segment: 'active', sort: 'count_desc', page: 1, limit: 30 });
+        const actorSortMenuOpen = ref(false);
+        const actorSortMenuRef = ref(null);
+        const actorSortOptions = [
+          { value: 'count_desc', label: '作品数最多' },
+          { value: 'latest_video_desc', label: '最新发片' },
+          { value: 'local_count_desc', label: '本地收录最多' },
+          { value: 'synced_desc', label: '最近同步' },
+          { value: 'name_asc', label: '按姓名 A→Z' },
+        ];
+        const currentActorSortLabel = computed(() => (actorSortOptions.find(o => o.value === actorFilter.sort) || actorSortOptions[0]).label);
+        const selectActorSort = (val) => {
+          actorFilter.sort = val;
+          actorSortMenuOpen.value = false;
+          fetchActors(1);
+        };
 
         const videos = ref([]);
         const studios = ref([]);
@@ -771,6 +786,7 @@
           actorFilter.q = '';
           actorFilter.subscribed_only = false;
           actorFilter.segment = 'all';
+          actorFilter.sort = 'count_desc';
           fetchActors(1);
         };
 
@@ -1415,7 +1431,7 @@
           sourceActorSearch, sourceVideoSearch, searchSourceActors, closeSourceActorSearch,
           importSourceActor, searchSourceVideos, closeSourceVideoSearch, importSourceVideo, locateSourceVideoInLibrary, disposeSourceSearch,
         } = _cnmuseModules.createSourceSearchModule({
-          actorFilter, videoFilter, showToast: (...args) => showToast(...args),
+          actorFilter, actorSortMenuOpen, actorSortMenuRef, actorSortOptions, currentActorSortLabel, selectActorSort, videoFilter, showToast: (...args) => showToast(...args),
           onActorsMutated: () => { fetchActors(1); fetchStats(); },
           onVideosMutated: () => { fetchVideos(1); fetchStats(); },
           locateVideoCode: (code) => { videoFilter.q = code; fetchVideos(1); },
@@ -1891,7 +1907,8 @@
         let actorTimer = null;
         const actorQueryKey = () => new URLSearchParams({
           page: actorFilter.page, limit: actorFilter.limit, q: actorFilter.q.trim(),
-          subscribed_only: actorFilter.subscribed_only, segment: actorFilter.segment
+          subscribed_only: actorFilter.subscribed_only, segment: actorFilter.segment,
+          sort: actorFilter.sort || 'count_desc'
         }).toString();
         const fetchActors = async (page = 1) => {
           clearTimeout(actorTimer);
@@ -2848,6 +2865,9 @@
             if (actorMenuRef.value && !actorMenuRef.value.contains(e.target)) {
               actorMenuOpen.value = false;
             }
+            if (actorSortMenuRef.value && !actorSortMenuRef.value.contains(e.target)) {
+              actorSortMenuOpen.value = false;
+            }
             if (studioMenuRef.value && !studioMenuRef.value.contains(e.target)) {
               studioMenuOpen.value = false;
             }
@@ -2962,7 +2982,7 @@
           actorTotal,
           actorFacets,
           actorSegments,
-          actorFilter,
+          actorFilter, actorSortMenuOpen, actorSortMenuRef, actorSortOptions, currentActorSortLabel, selectActorSort,
           videos,
           videoTotal,
           videoLoading,

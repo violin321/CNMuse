@@ -179,3 +179,22 @@ class ActorCatalogTests(unittest.TestCase):
         actor = self.directory(q='甲')['actors'][0]
         self.assertIsNone(actor['latest_video_publish_time'])
         self.assertTrue(all(v['publish_time'] is None for v in list_recent_subscribed_videos(limit=10)['videos']))
+
+    def test_actor_directory_supports_latest_video_and_local_count_sorts(self):
+        with db.get_db() as c:
+            c.execute("UPDATE actors SET video_count=100 WHERE name='丙'")
+            c.execute("UPDATE actors SET video_count=20 WHERE name='甲'")
+            c.execute("UPDATE actors SET video_count=10 WHERE name='乙'")
+            c.execute(
+                "INSERT INTO videos(code,title,detail_url,actor_name,publish_time) VALUES(?,?,?,?,?)",
+                ('tx_newest', '最新作品', 'https://example.test/tx_newest', '乙', '2026-10-01'),
+            )
+            vid = c.execute("SELECT id FROM videos WHERE code='tx_newest'").fetchone()[0]
+            aid = c.execute("SELECT id FROM actors WHERE name='乙'").fetchone()[0]
+            c.execute("INSERT INTO video_actors(video_id, actor_id) VALUES(?, ?)", (vid, aid))
+        by_count = [a['name'] for a in self.directory(sort='count_desc')['actors']]
+        by_local = [a['name'] for a in self.directory(sort='local_count_desc')['actors']]
+        by_latest = [a['name'] for a in self.directory(sort='latest_video_desc')['actors']]
+        self.assertEqual(by_count[0], '丙')
+        self.assertEqual(by_local[0], '甲')
+        self.assertEqual(by_latest[0], '乙')

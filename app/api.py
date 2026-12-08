@@ -794,7 +794,7 @@ def list_actors(
     q: Optional[str] = Query(default=None, max_length=100),
     subscribed_only: bool = False,
     segment: Literal["all", "active", "featured", "long_tail", "new", "empty"] = "all",
-    sort: Literal["count_desc", "name_asc", "synced_desc"] = "count_desc",
+    sort: Literal["count_desc", "latest_video_desc", "local_count_desc", "synced_desc", "name_asc"] = "count_desc",
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=50, ge=1, le=100),
     include_aliases: bool = False,
@@ -834,8 +834,31 @@ def list_actors(
     selected = clauses + ([segments[segment]] if segments[segment] else [])
     where = ' WHERE ' + ' AND '.join(selected) if selected else ''
     order = {'count_desc':'is_subscribed DESC,group_video_count DESC,name ASC',
+             'latest_video_desc':'is_subscribed DESC,ws.latest_publish_time DESC NULLS LAST,group_video_count DESC,name ASC',
+             'local_count_desc':'is_subscribed DESC,COALESCE(ws.local_video_count,0) DESC,group_video_count DESC,name ASC',
              'name_asc':'is_subscribed DESC,name ASC',
              'synced_desc':'is_subscribed DESC,group_synced DESC NULLS LAST,id DESC'}[sort]
+    work_cte = ''
+    work_join = ''
+    if sort in ('latest_video_desc', 'local_count_desc'):
+        group_expr = 'a2.id' if include_aliases else 'COALESCE(a2.canonical_actor_id,a2.id)'
+        work_cte = f""", actor_video_links AS (
+            SELECT {group_expr} root_id, va.video_id video_id
+            FROM actors a2
+            JOIN video_actors va ON va.actor_id=a2.id
+            UNION
+            SELECT {group_expr} root_id, v2.id video_id
+            FROM actors a2
+            JOIN videos v2 ON v2.actor_name=a2.name
+        ), work_stats AS (
+            SELECT avl.root_id root_id,
+                   COUNT(DISTINCT avl.video_id) local_video_count,
+                   MAX(CASE WHEN v.publish_time GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN TRIM(v.publish_time) END) latest_publish_time
+            FROM actor_video_links avl
+            JOIN videos v ON v.id=avl.video_id
+            GROUP BY avl.root_id
+        )"""
+        work_join = ' LEFT JOIN work_stats ws ON ws.root_id=directory.id'
     with get_db() as conn:
         conn.execute('BEGIN')
         total = conn.execute(cte+' SELECT COUNT(*) FROM directory'+where,params).fetchone()[0]
@@ -844,10 +867,10 @@ def list_actors(
             if key != 'all':
                 facet_where = base_where + (' AND ' if base_where else ' WHERE ') + condition
                 facets[key] = conn.execute(cte+' SELECT COUNT(*) FROM directory'+facet_where,params).fetchone()[0]
-        rows = conn.execute(cte+""" SELECT directory.*,
+        rows = conn.execute(cte+work_cte+""" SELECT directory.*,
             CASE WHEN group_video_count=0 THEN 'empty' WHEN group_featured=1 THEN 'featured' ELSE 'long_tail' END tag_segment,
             CASE WHEN group_video_count>0 AND datetime(group_discovered)>=datetime('now','-7 days') THEN 1 ELSE 0 END is_new
-            FROM directory"""+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,(page-1)*limit]).fetchall()
+            FROM directory"""+work_join+where+' ORDER BY '+order+' LIMIT ? OFFSET ?',params+[limit,(page-1)*limit]).fetchall()
         from app.actor_catalog import decorate_actor_catalog
         from app.actor_identity import describe_actor
         actors = decorate_actor_catalog(conn,[dict(row) for row in rows])
