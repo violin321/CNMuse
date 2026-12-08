@@ -20,7 +20,37 @@ env:
   IMAGE_NAME: violin321/cnmuse
 
 jobs:
+  regression-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt pytest
+
+      - name: Run HTML structure & UI regression gate
+        run: PYTHONPATH=. pytest tests/test_ui_regressions.py -q
+
+      - name: Run JS syntax & frontend regression tests
+        run: |
+          for f in app/static/*.js app/static/modules/*.js; do
+            node --check "$f"
+          done
+          node --test tests/performance_requests.test.cjs tests/actor_directory.test.cjs tests/network_proxy.test.cjs tests/library_workbench.test.cjs tests/notifications.test.cjs tests/workbench.test.cjs
+
   build-and-push:
+    needs: regression-gate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

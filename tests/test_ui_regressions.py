@@ -33,10 +33,52 @@ class UIRegressionTests(unittest.TestCase):
         self.assertNotIn("20260919-toast-contrast", self.index)
 
     def test_index_template_tags_balanced_and_nexttick_imported(self):
-        import re
-        opens = len(re.findall(r"<template\b", self.index))
-        closes = len(re.findall(r"</template>", self.index))
-        self.assertEqual(opens, closes, f"Unbalanced <template> tags: {opens} vs {closes}")
+        from html.parser import HTMLParser
+        from pathlib import Path
+
+        class StructuralGate(HTMLParser):
+            TRACKED = ("template", "div", "section", "script")
+
+            def __init__(self):
+                super().__init__()
+                self.stack = []
+                self.errors = []
+                self.template_depth = 0
+                self.script_count = 0
+
+            def handle_starttag(self, tag, attrs):
+                if tag == "template":
+                    self.template_depth += 1
+                if tag == "script":
+                    self.script_count += 1
+                    if self.template_depth > 0:
+                        self.errors.append(
+                            f"<script> at line {self.getpos()[0]} is nested inside unclosed <template> (depth={self.template_depth})"
+                        )
+                if tag in self.TRACKED:
+                    self.stack.append((tag, self.getpos()[0]))
+
+            def handle_endtag(self, tag):
+                if tag == "template":
+                    self.template_depth -= 1
+                if tag in self.TRACKED:
+                    if not self.stack or self.stack[-1][0] != tag:
+                        top = self.stack[-1] if self.stack else None
+                        self.errors.append(
+                            f"Mismatched </{tag}> at line {self.getpos()[0]} (expected close for {top})"
+                        )
+                    else:
+                        self.stack.pop()
+
+        for tpl_name in ("index.html", "login.html"):
+            html = (Path(__file__).resolve().parents[1] / "app" / "templates" / tpl_name).read_text("utf-8")
+            parser = StructuralGate()
+            parser.feed(html)
+            parser.close()
+            self.assertEqual(parser.errors, [], f"{tpl_name} HTML gate errors: {parser.errors}")
+            self.assertEqual(parser.stack, [], f"{tpl_name} unclosed tags: {parser.stack}")
+            self.assertGreater(parser.script_count, 0, f"{tpl_name} missing <script> tags")
+
         self.assertIn("nextTick", self.app_js.splitlines()[0])
 
     def test_same_version_rebuild_invalidates_asset_cache(self):
