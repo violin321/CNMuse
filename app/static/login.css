@@ -6,7 +6,7 @@
       --surface: #f7f7f5;
       --accent: #e32649;
       --accent-hover: #c91f3e;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
     }
     * { box-sizing: border-box; }
     html, body { min-height: 100%; margin: 0; }

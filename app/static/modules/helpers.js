@@ -9,8 +9,8 @@
       id: 'dark',
       name: '暗夜极夜',
       desc: 'OLED 纯黑极致沉浸',
-      icon: 'ph-fill ph-moon',
-      outlineIcon: 'ph ph-moon',
+      icon: 'icon-moon',
+      outlineIcon: 'icon-moon',
       iconColor: '#818cf8',
       previewBg: '#000000',
       previewBorder: 'rgba(255,255,255,0.15)',
@@ -23,8 +23,8 @@
       id: 'light',
       name: '日光晨曦',
       desc: '明亮纯净通透视野',
-      icon: 'ph-fill ph-sun',
-      outlineIcon: 'ph ph-sun',
+      icon: 'icon-sun',
+      outlineIcon: 'icon-sun',
       iconColor: '#f59e0b',
       previewBg: '#f4f5f8',
       previewBorder: 'rgba(0,0,0,0.1)',
@@ -37,8 +37,8 @@
       id: 'midnight',
       name: '午夜流光',
       desc: '深邃靛蓝科技冷调',
-      icon: 'ph-fill ph-sparkle',
-      outlineIcon: 'ph ph-sparkle',
+      icon: 'icon-sparkles',
+      outlineIcon: 'icon-sparkles',
       iconColor: '#818cf8',
       previewBg: '#080c14',
       previewBorder: 'rgba(99,102,241,0.25)',
@@ -51,8 +51,8 @@
       id: 'cinema',
       name: '胶片影院',
       desc: '温暖胶片复古琥珀',
-      icon: 'ph-fill ph-film-strip',
-      outlineIcon: 'ph ph-film-strip',
+      icon: 'icon-film',
+      outlineIcon: 'icon-film',
       iconColor: '#f59e0b',
       previewBg: '#100e0c',
       previewBorder: 'rgba(245,158,11,0.25)',
@@ -65,8 +65,8 @@
       id: 'cyberpunk',
       name: '极光魅影',
       desc: '赛博霓虹电光紫粉',
-      icon: 'ph-fill ph-lightning',
-      outlineIcon: 'ph ph-lightning',
+      icon: 'icon-zap',
+      outlineIcon: 'icon-zap',
       iconColor: '#ec4899',
       previewBg: '#090611',
       previewBorder: 'rgba(236,72,153,0.3)',
@@ -79,8 +79,8 @@
       id: 'auto',
       name: '跟随系统',
       desc: '智能同步设备外观',
-      icon: 'ph-fill ph-desktop',
-      outlineIcon: 'ph ph-desktop',
+      icon: 'icon-monitor',
+      outlineIcon: 'icon-monitor',
       iconColor: '#38bdf8',
       previewBg: '#1e293b',
       previewBorder: 'rgba(56,189,248,0.25)',
@@ -100,18 +100,18 @@
   ];
 
   const cd2AuthList = [
-    { value: 'token', label: 'Bearer Token (推荐)', icon: 'ph-bold ph-key', desc: '在 CD2 设置中获取永久 Token，免密码更安全' },
-    { value: 'user_pass', label: '账号密码登录', icon: 'ph-bold ph-user-circle', desc: '使用 CloudDrive2 账号与密码认证登录' }
+    { value: 'token', label: 'Bearer Token (推荐)', icon: 'icon-key-round', desc: '在 CD2 设置中获取永久 Token，免密码更安全' },
+    { value: 'user_pass', label: '账号密码登录', icon: 'icon-circle-user', desc: '使用 CloudDrive2 账号与密码认证登录' }
   ];
 
   const webhookChannelList = [
-    { value: 'telegram', label: 'Telegram Bot', shortLabel: 'Telegram', icon: 'ph-bold ph-paper-plane-tilt', desc: '图文卡片、防社死遮罩与工作台深链直达' },
-    { value: 'bark', label: 'Bark (iOS 强提醒)', shortLabel: 'Bark', icon: 'ph-bold ph-bell-simple', desc: '即时推送至 iPhone / iPad 锁屏与角标' },
-    { value: 'wecom', label: '企业微信群机器人', shortLabel: '企业微信', icon: 'ph-bold ph-chat-circle-dots', desc: '企业微信群机器人 Markdown 卡片消息' },
-    { value: 'feishu', label: '飞书群机器人', shortLabel: '飞书', icon: 'ph-bold ph-airplane', desc: '飞书群自定义 Bot 富文本交互卡片' },
-    { value: 'dingtalk', label: '钉钉群机器人', shortLabel: '钉钉', icon: 'ph-bold ph-lightning', desc: '钉钉群自定义机器人即时消息' },
-    { value: 'serverchan', label: 'Server酱 (微信)', shortLabel: 'Server酱', icon: 'ph-bold ph-wechat-logo', desc: '微信服务号推送通道' },
-    { value: 'generic', label: '通用 Webhook (JSON)', shortLabel: 'Webhook', icon: 'ph-bold ph-brackets-curly', desc: '标准 JSON 结构化数据包 HTTP POST 推送' }
+    { value: 'telegram', label: 'Telegram Bot', shortLabel: 'Telegram', icon: 'icon-send', desc: '图文卡片、防社死遮罩与工作台深链直达' },
+    { value: 'bark', label: 'Bark (iOS 强提醒)', shortLabel: 'Bark', icon: 'icon-bell', desc: '即时推送至 iPhone / iPad 锁屏与角标' },
+    { value: 'wecom', label: '企业微信群机器人', shortLabel: '企业微信', icon: 'icon-message-circle', desc: '企业微信群机器人 Markdown 卡片消息' },
+    { value: 'feishu', label: '飞书群机器人', shortLabel: '飞书', icon: 'icon-send', desc: '飞书群自定义 Bot 富文本交互卡片' },
+    { value: 'dingtalk', label: '钉钉群机器人', shortLabel: '钉钉', icon: 'icon-zap', desc: '钉钉群自定义机器人即时消息' },
+    { value: 'serverchan', label: 'Server酱 (微信)', shortLabel: 'Server酱', icon: 'icon-message-square', desc: '微信服务号推送通道' },
+    { value: 'generic', label: '通用 Webhook (JSON)', shortLabel: 'Webhook', icon: 'icon-braces', desc: '标准 JSON 结构化数据包 HTTP POST 推送' }
   ];
 
   const notificationEventGroups = [

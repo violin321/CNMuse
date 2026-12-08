@@ -1,4 +1,4 @@
-/* In-app CNMuse Help Center & Visual Wiki (v1.22.3).
+/* In-app CNMuse Help Center & Visual Wiki (v1.18.0).
  *
  * Self-contained read-only guidance modal with lazy-loaded animated GIF demos,
  * instant keyword search, and context-aware topic routing (e.g. metadata_conflict).
@@ -10,7 +10,7 @@
     {
       id: 'quickstart',
       label: '快速上手',
-      icon: 'ph-rocket-launch',
+      icon: 'icon-rocket',
       summary: '了解自动入库流水线、日常 3 分钟清待办节奏与 6 条安全红线。',
       gif: {
         src: '/static/wiki/workbench-quick-flow.gif',
@@ -55,7 +55,7 @@
     {
       id: 'attribution',
       label: '审核与归属',
-      icon: 'ph-files',
+      icon: 'icon-files',
       summary: '多视频定稿、CD1/CD2 分段排序、合集归档、剩余候选清理与补充资源发布。',
       gif: {
         src: '/static/wiki/workbench-quick-flow.gif',
@@ -95,7 +95,7 @@
     {
       id: 'shared',
       label: '共享与重复条目',
-      icon: 'ph-git-merge',
+      icon: 'icon-git-merge',
       summary: '多部作品共用同一磁链时如何跨作品分配，以及一片双号如何一键标记跳过。',
       gif: {
         src: '/static/wiki/group-review-duplicate.gif',
@@ -127,7 +127,7 @@
     {
       id: 'conflicts',
       label: '元数据冲突与排障',
-      icon: 'ph-warning-circle',
+      icon: 'icon-circle-alert',
       summary: '元数据冲突处理步骤、短番号详情页映射、NGi 证据面板、CD2 空目录退避与 520 排障。',
       gif: {
         src: '/static/wiki/metadata-conflict-troubleshoot.gif',
@@ -176,7 +176,7 @@
     {
       id: 'modules',
       label: '艺人·片库·任务',
-      icon: 'ph-squares-four',
+      icon: 'icon-layout-grid',
       summary: '艺人关注与身份合并、影视片库浏览、转存保护历史与后台任务日志。',
       gif: {
         src: '/static/wiki/settings-and-modules.gif',
@@ -188,7 +188,7 @@
           tag: '订阅策略',
           steps: [
             '关注新艺人时建议设置「订阅起始日期」（例如今天或某年开始），避免一次性把几百部老片全推给 CD2。',
-            '本地搜不到的新艺人可直接点搜索框右侧「搜原站」实时检索标签库，带封面预览、近期 3 部代表作与原站链接，一键「关注(今日起)」「近30天」或「仅收录」。',
+            '本地搜不到的新艺人可直接点搜索框右侧「搜原站」实时检索标签库，一键「关注(今日起)」「近30天」或「仅收录」。',
             '同一艺人在源站有多个别名时，点进艺人详情 →「艺人身份管理」可安全合并（带 revision 校验，作品数不重复叠加），误合并可随时拆分。',
           ],
         },
@@ -197,7 +197,7 @@
           tag: '海报 / 列表',
           steps: [
             '支持「海报」与「列表」双模式切换，内置「合集」快捷筛选与多维度状态筛选。',
-            '在搜索框输入番号（如 TX-4165）或片名后点「搜原站」，带封面预览实时查原站并一键「采集并转存 CD2」或「仅采集入库」。',
+            '在搜索框输入番号（如 TX-4165）或片名后点「搜原站」，可实时查原站并一键「采集并转存 CD2」或「仅采集入库」。',
             '需要处理任何影片时点击卡片「入库处理」即可精准定位到工作台，返回片库时自动保留原筛选条件。',
           ],
         },
@@ -215,7 +215,7 @@
     {
       id: 'settings',
       label: '系统设置指南',
-      icon: 'ph-sliders-horizontal',
+      icon: 'icon-sliders-horizontal',
       summary: '来源代理、CD2 目录模板、MDC-NG / NGi 联动、Emby 对账、定时调度与通知配置详解。',
       gif: {
         src: '/static/wiki/settings-and-modules.gif',
@@ -256,7 +256,7 @@
             '「总调度开关」可一键暂停/恢复全部定时任务；「自动推送下载」开启时仅自动推送单链接无冲突新作。',
             '订阅护栏支持标题关键词黑名单（默认：预告,花絮,解说）、单部作品最大关联艺人数与单轮最大自动推送数，命中的影片仍会建档但不自动推送。',
             '通知支持 Telegram / Bark / 企业微信 / 飞书 / 钉钉 / Server 酱 / 通用 Webhook 7 种渠道同时启用，各渠道可独立勾选 4 档事件并单独测试；失败自动退避重试 3 次，可在通知中心一键重发。',
-            'Telegram 支持封面防社死（Spoiler）、外部深链按钮，以及可选开启的「发消息交互（长轮询）」：白名单私聊直接发艺人名或番号即可收到带封面与代表作的确认卡片（支持 /sub、/search、/status）。',
+            'Telegram 支持封面防社死（Spoiler）、外部深链按钮，以及可选开启的「发消息交互（长轮询）」：仅对白名单 Chat ID 响应 /sub、/search、直接发番号与 /status。',
           ],
         },
       ],
@@ -338,20 +338,20 @@
     <header class="wiki-header">
       <div class="min-w-0">
         <div class="wiki-title-row">
-          <i class="ph ph-book-open-text" aria-hidden="true"></i>
+          <i class="icon-book-open-text" aria-hidden="true"></i>
           <h2 id="help-wiki-title">CNMuse 使用指南</h2>
           <span class="attribution-queue-pill">含动图演示</span>
         </div>
         <p class="wiki-subtitle">按卡点查表操作 · 覆盖工作台、归属审核、元数据冲突排障与全部系统设置</p>
       </div>
-      <button type="button" class="cn-control intake-button intake-icon-button" aria-label="关闭使用指南" @click="close"><i class="ph ph-x" aria-hidden="true"></i></button>
+      <button type="button" class="cn-control intake-button intake-icon-button" aria-label="关闭使用指南" @click="close"><i class="icon-x" aria-hidden="true"></i></button>
     </header>
 
     <div class="wiki-search-bar">
       <div class="video-library-search wiki-search-box">
-        <i class="video-library-search-icon ph ph-magnifying-glass" aria-hidden="true"></i>
+        <i class="video-library-search-icon icon-search" aria-hidden="true"></i>
         <input class="apple-field mobile-text-input" v-model="query" type="search" placeholder="搜索问题或设置：元数据冲突、重复条目、短番号、CD2、520、NGi…" aria-label="搜索使用指南" autocomplete="off">
-        <button v-if="query" type="button" class="video-library-search-clear" aria-label="清除搜索" @click="query = ''"><i class="ph ph-x-circle" aria-hidden="true"></i></button>
+        <button v-if="query" type="button" class="video-library-search-clear" aria-label="清除搜索" @click="query = ''"><i class="icon-circle-x" aria-hidden="true"></i></button>
       </div>
     </div>
 
@@ -374,7 +374,7 @@
           <figure v-if="activeTopic.gif && !query.trim()" class="wiki-gif-card">
             <button type="button" class="wiki-gif-trigger" @click="zoomGif = activeTopic.gif" title="点击放大查看动图演示" aria-label="放大查看操作动图演示">
               <img :src="activeTopic.gif.src" :alt="activeTopic.gif.caption" loading="lazy">
-              <span class="wiki-gif-zoom-hint"><i class="ph ph-magnifying-glass-plus" aria-hidden="true"></i>点击放大</span>
+              <span class="wiki-gif-zoom-hint"><i class="icon-zoom-in" aria-hidden="true"></i>点击放大</span>
             </button>
             <figcaption>{{ activeTopic.gif.caption }}</figcaption>
           </figure>

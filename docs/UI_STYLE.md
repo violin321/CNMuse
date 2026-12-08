@@ -10,7 +10,7 @@
 - 紧凑操作按钮：`cn-control`。桌面基准高度 34px、字号 12px、圆角 12px；移动端可放大点击区域，但不放大整套装饰。
 - 工作台正文 / 控件 / 辅助信息：`--ui-font-body` / `--ui-font-control` / `--ui-font-meta`，分别为 13 / 12 / 11px。
 - 所有颜色来自现有主题变量，例如 `--text-primary`、`--text-secondary`、`--bg-field`、`--accent-primary`。业务状态使用已有语义颜色并同时显示文字，不能只靠颜色区分。
-- 图标沿用现有 Phosphor，不引入第二套图标风格。
+- 图标统一使用本地离线的 Lucide Icons（`app/static/lucide/`），不混用多套图标风格。
 
 ## 布局与交互
 

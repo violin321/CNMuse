@@ -183,7 +183,7 @@ test('component compiles and contains accessible mobile controls',()=>{
  assert.match(ctx.window.CNMuseWorkbench.template,/aria-label="关闭入库详情"/);
  assert.match(ctx.window.CNMuseWorkbench.template,/aria-label="工作台排序方式"/);
  assert.match(ctx.window.CNMuseWorkbench.template,/\{\{activeSort.hint\}\}/);
- assert.match(fs.readFileSync('app/static/workbench.css','utf8'),/\.intake-search > input \{ font-size: 16px;/);
+ assert.match(fs.readFileSync('app/static/workbench.css','utf8'),/\.intake-search > input \{ font-size: var\(--ui-font-body\);/);
 });
 
 test('workbench shares the existing page heading and console surfaces',()=>{
@@ -291,8 +291,8 @@ test('detail exposes resource, preview, pending publication and guarded maintena
 
 test('reminder filtering reaches independent work and preserves the chosen scope',async()=>{
  const h=harness();h.requests[0].resolve(response({...listing(film('a')),snapshot_at:'2026-10-19',reminders:[
-  {id:'resources',label:'资源待确认',hint:'多视频、多链接与剩余候选',icon:'ph-stack',count:3},
-  {id:'supplement_review',label:'补充资源待审核',hint:'内容与归属',icon:'ph-files',count:1}
+  {id:'resources',label:'资源待确认',hint:'多视频、多链接与剩余候选',icon:'icon-layers',count:3},
+  {id:'supplement_review',label:'补充资源待审核',hint:'内容与归属',icon:'icon-files',count:1}
  ]}));await flush();
  h.ui.filter.scope='all';h.ui.filter.actor='测试';h.ui.filter.stage='done';h.ui.toggle('a');h.ui.goPage(4);
  h.ui.chooseReminder('supplement_review');
@@ -309,7 +309,7 @@ test('reminder filtering reaches independent work and preserves the chosen scope
 
 test('reminders render counts and scope independently of unread notifications',async()=>{
  const h=harness();h.requests[0].resolve(response({...listing(),snapshot_at:'2026-10-19',reminders:[
-  {id:'resources',label:'资源待确认',hint:'多视频、多链接与剩余候选',icon:'ph-stack',count:3}
+  {id:'resources',label:'资源待确认',hint:'多视频、多链接与剩余候选',icon:'icon-layers',count:3}
  ]}));await flush();
  const ctx={window:{Vue:V}};vm.runInNewContext(js,ctx);
  const render=V.compile(ctx.window.CNMuseWorkbench.template,{decodeEntities:value=>value});

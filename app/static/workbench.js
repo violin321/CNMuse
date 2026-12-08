@@ -66,12 +66,12 @@
       const filter = reactive({ scope: 'subscription', stage: 'pending', q: '', actor: '', page: 1, sort_by: 'priority', reminder: '' });
       const data = reactive({ items: [], total: 0, page: 1, limit: 20, counts: {}, summary: {}, stages: [], actors: [], reminders: [], snapshot_at: '' });
       const groups = [
-        { id: 'pending', label: '全部未完成', icon: 'ph-stack' },
-        { id: 'attention', label: '需要处理', icon: 'ph-warning-circle' },
-        { id: 'waiting', label: '等待资源 / 提交', icon: 'ph-hourglass' },
-        { id: 'processing', label: '流程进行中', icon: 'ph-arrows-clockwise' },
-        { id: 'done', label: '已完成', icon: 'ph-check-circle' },
-        { id: 'all', label: '全部影片', icon: 'ph-film-strip' }
+        { id: 'pending', label: '全部未完成', icon: 'icon-layers' },
+        { id: 'attention', label: '需要处理', icon: 'icon-circle-alert' },
+        { id: 'waiting', label: '等待资源 / 提交', icon: 'icon-hourglass' },
+        { id: 'processing', label: '流程进行中', icon: 'icon-refresh-cw' },
+        { id: 'done', label: '已完成', icon: 'icon-circle-check' },
+        { id: 'all', label: '全部影片', icon: 'icon-film' }
       ];
       const sortOptions = [
         { value: 'priority', label: '卡点优先', hint: '先按处理环节，再按发布日期从新到旧' },
@@ -341,9 +341,9 @@
   <section class="apple-grouped-card cn-panel intake-overview" aria-label="入库概况">
   <header class="intake-heading">
     <div><h2>入库概况</h2><p>集中处理转存、资源审核、正式发布与入库异常。</p></div>
-    <div class="intake-heading-actions"><button type="button" class="cn-control intake-button" @click="action?.('help', { topic: 'quickstart' })"><i class="ph ph-book-open-text" aria-hidden="true"></i> 使用指南</button><button class="cn-control intake-button" @click="emit('history')"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> 转存记录</button><button class="cn-control intake-button intake-icon-button" @click="refresh" :disabled="loading" aria-label="刷新工作台"><i class="ph ph-arrow-clockwise" :class="{'animate-spin':loading}" aria-hidden="true"></i></button></div>
+    <div class="intake-heading-actions"><button type="button" class="cn-control intake-button" @click="action?.('help', { topic: 'quickstart' })"><i class="icon-book-open-text" aria-hidden="true"></i> 使用指南</button><button class="cn-control intake-button" @click="emit('history')"><i class="icon-history" aria-hidden="true"></i> 转存记录</button><button class="cn-control intake-button intake-icon-button" @click="refresh" :disabled="loading" aria-label="刷新工作台"><i class="icon-rotate-cw" :class="{'animate-spin':loading}" aria-hidden="true"></i></button></div>
   </header>
-  <details class="intake-maintenance"><summary>维护操作<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div><button class="cn-control intake-button" @click="action?.('organize-all',{})">全量核查落盘与整理</button><button v-if="filter.actor" class="cn-control intake-button" @click="action?.('clean-actor',{actor:filter.actor})">清理此艺人未转存记录</button></div><p>操作前会再次确认；清理仅作用于本地记录，已有转存保护仍生效。</p></details>
+  <details class="intake-maintenance"><summary>维护操作<i class="icon-chevron-down" aria-hidden="true"></i></summary><div><button class="cn-control intake-button" @click="action?.('organize-all',{})">全量核查落盘与整理</button><button v-if="filter.actor" class="cn-control intake-button" @click="action?.('clean-actor',{actor:filter.actor})">清理此艺人未转存记录</button></div><p>操作前会再次确认；清理仅作用于本地记录，已有转存保护仍生效。</p></details>
   <div class="intake-summary" aria-label="当前搜索范围统计">
     <button @click="choose('pending')" :class="{active:!filter.reminder && filter.stage==='pending'}" :aria-pressed="!filter.reminder && filter.stage==='pending'"><span>未完成</span><strong>{{ count('pending') }}</strong></button>
     <button @click="choose('attention')" :class="{active:!filter.reminder && filter.stage==='attention'}" :aria-pressed="!filter.reminder && filter.stage==='attention'"><span><b class="intake-dot attention"></b>需要处理</span><strong>{{ count('attention') }}</strong></button>
@@ -353,10 +353,10 @@
   </section>
   <section v-if="data.snapshot_at" class="apple-grouped-card cn-panel intake-reminders" aria-label="待办提醒" :aria-busy="loading">
     <header>
-      <h3><i class="ph ph-bell-ringing" aria-hidden="true"></i>待办提醒</h3>
+      <h3><i class="icon-bell-ring" aria-hidden="true"></i>待办提醒</h3>
       <div class="intake-reminders-meta">
         <span>{{filter.scope==='subscription' ? '订阅范围' : '全片库'}}<template v-if="filter.actor || filter.q"> · 已筛选</template></span>
-        <button v-if="filter.scope!=='all' || filter.q || filter.actor" type="button" class="intake-reminder-all" @click="showAllReminders">查看全片库待办<i class="ph ph-arrow-up-right" aria-hidden="true"></i></button>
+        <button v-if="filter.scope!=='all' || filter.q || filter.actor" type="button" class="intake-reminder-all" @click="showAllReminders">查看全片库待办<i class="icon-arrow-up-right" aria-hidden="true"></i></button>
       </div>
     </header>
     <div v-if="visibleReminders.length" class="intake-reminder-items">
@@ -369,28 +369,28 @@
   <div class="apple-grouped-card cn-panel intake-filters">
     <div class="intake-toolbar">
       <div class="video-library-search intake-search">
-        <i class="video-library-search-icon" :class="loading ? 'ph ph-circle-notch animate-spin' : 'ph ph-magnifying-glass'" aria-hidden="true"></i>
+        <i class="video-library-search-icon" :class="loading ? 'icon-loader-circle animate-spin' : 'icon-search'" aria-hidden="true"></i>
         <input class="apple-field mobile-text-input" v-model="filter.q" type="search" placeholder="搜索片名、番号或艺人..." aria-label="搜索工作台" :aria-busy="loading" autocomplete="off">
         <button type="button" v-if="filter.q" @click="filter.q=''" aria-label="清除工作台搜索" class="video-library-search-clear"><svg class="cnmuse-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="m9 9 6 6m0-6-6 6"></path></svg></button>
       </div>
       <div class="intake-filter-actions" aria-label="工作台筛选条件">
-        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':filter.scope!=='subscription'}" @click="toggleFilterMenu('scope',$event)" aria-label="工作台统计范围" aria-haspopup="dialog" :aria-expanded="filterMenu==='scope'" :aria-controls="filterMenu==='scope' ? 'intake-filter-popover' : null"><i class="ph ph-bell-ringing" aria-hidden="true"></i><span>{{filter.scope==='subscription' ? '订阅范围' : '全片库'}}</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
-        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':!!filter.actor}" @click="toggleFilterMenu('actor',$event)" aria-label="工作台艺人筛选" aria-haspopup="dialog" :aria-expanded="filterMenu==='actor'" :aria-controls="filterMenu==='actor' ? 'intake-filter-popover' : null"><i class="ph ph-user" aria-hidden="true"></i><span>{{filter.actor || '全部艺人'}}</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
-        <button type="button" class="apple-interactive-btn intake-filter-pill intake-stage-filter" :class="{'apple-theme-selected':filter.stage!=='pending'}" @click="toggleFilterMenu('stage',$event)" aria-label="工作台处理环节" aria-haspopup="dialog" :aria-expanded="filterMenu==='stage'" :aria-controls="filterMenu==='stage' ? 'intake-filter-popover' : null"><i class="ph ph-funnel" aria-hidden="true"></i><span>{{activeLabel}}</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
-        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':filter.sort_by!=='priority'}" @click="toggleFilterMenu('sort_by',$event)" aria-label="工作台排序方式" aria-haspopup="dialog" :aria-expanded="filterMenu==='sort_by'" :aria-controls="filterMenu==='sort_by' ? 'intake-filter-popover' : null"><i class="ph ph-sort-ascending" aria-hidden="true"></i><span>{{activeSort.label}}</span><i class="ph ph-caret-down" aria-hidden="true"></i></button>
-        <button type="button" v-if="hasFilters" class="intake-filter-pill intake-filter-reset" @click="resetFilters" aria-label="重置工作台筛选"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i><span>重置</span></button>
+        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':filter.scope!=='subscription'}" @click="toggleFilterMenu('scope',$event)" aria-label="工作台统计范围" aria-haspopup="dialog" :aria-expanded="filterMenu==='scope'" :aria-controls="filterMenu==='scope' ? 'intake-filter-popover' : null"><i class="icon-bell-ring" aria-hidden="true"></i><span>{{filter.scope==='subscription' ? '订阅范围' : '全片库'}}</span><i class="icon-chevron-down" aria-hidden="true"></i></button>
+        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':!!filter.actor}" @click="toggleFilterMenu('actor',$event)" aria-label="工作台艺人筛选" aria-haspopup="dialog" :aria-expanded="filterMenu==='actor'" :aria-controls="filterMenu==='actor' ? 'intake-filter-popover' : null"><i class="icon-user" aria-hidden="true"></i><span>{{filter.actor || '全部艺人'}}</span><i class="icon-chevron-down" aria-hidden="true"></i></button>
+        <button type="button" class="apple-interactive-btn intake-filter-pill intake-stage-filter" :class="{'apple-theme-selected':filter.stage!=='pending'}" @click="toggleFilterMenu('stage',$event)" aria-label="工作台处理环节" aria-haspopup="dialog" :aria-expanded="filterMenu==='stage'" :aria-controls="filterMenu==='stage' ? 'intake-filter-popover' : null"><i class="icon-filter" aria-hidden="true"></i><span>{{activeLabel}}</span><i class="icon-chevron-down" aria-hidden="true"></i></button>
+        <button type="button" class="apple-interactive-btn intake-filter-pill" :class="{'apple-theme-selected':filter.sort_by!=='priority'}" @click="toggleFilterMenu('sort_by',$event)" aria-label="工作台排序方式" aria-haspopup="dialog" :aria-expanded="filterMenu==='sort_by'" :aria-controls="filterMenu==='sort_by' ? 'intake-filter-popover' : null"><i class="icon-arrow-up-narrow-wide" aria-hidden="true"></i><span>{{activeSort.label}}</span><i class="icon-chevron-down" aria-hidden="true"></i></button>
+        <button type="button" v-if="hasFilters" class="intake-filter-pill intake-filter-reset" @click="resetFilters" aria-label="重置工作台筛选"><i class="icon-rotate-ccw" aria-hidden="true"></i><span>重置</span></button>
       </div>
     </div>
-    <details class="intake-scope-note"><summary><i class="ph ph-info" aria-hidden="true"></i>统计范围说明<i class="ph ph-caret-down" aria-hidden="true"></i></summary><p>{{ filter.scope === 'subscription' ? '按当前关注艺人的订阅起始日期统计；未知发布日期不隐藏，合集单列在全片库。' : '全片库视图包含未关注艺人及合集，不代表订阅范围。' }} 源站尚未发现的作品不计入。</p></details>
+    <details class="intake-scope-note"><summary><i class="icon-info" aria-hidden="true"></i>统计范围说明<i class="icon-chevron-down" aria-hidden="true"></i></summary><p>{{ filter.scope === 'subscription' ? '按当前关注艺人的订阅起始日期统计；未知发布日期不隐藏，合集单列在全片库。' : '全片库视图包含未关注艺人及合集，不代表订阅范围。' }} 源站尚未发现的作品不计入。</p></details>
   </div>
   <teleport to="body">
     <section v-if="filterMenu && active" id="intake-filter-popover" ref="filterMenuPanel" class="apple-popover intake-filter-popover" :style="filterMenuStyle" role="dialog" :aria-label="filterMenuTitle" tabindex="-1" @keydown.esc.stop.prevent="closeFilterMenu()">
-      <header><h3>{{filterMenuTitle}}</h3><button type="button" @click="closeFilterMenu()" aria-label="关闭工作台筛选"><i class="ph ph-x" aria-hidden="true"></i></button></header>
+      <header><h3>{{filterMenuTitle}}</h3><button type="button" @click="closeFilterMenu()" aria-label="关闭工作台筛选"><i class="icon-x" aria-hidden="true"></i></button></header>
       <div v-if="filterMenu==='actor'" class="intake-filter-search"><input class="apple-field" v-model="filterMenuQuery" type="search" aria-label="搜索工作台筛选艺人" placeholder="快速搜艺人..." autocomplete="off"></div>
       <div class="intake-filter-options">
         <template v-for="(option,index) in filterOptions" :key="option.value">
           <h4 v-if="option.group && option.group!==filterOptions[index-1]?.group">{{option.group}}</h4>
-          <button type="button" :class="{'apple-theme-selected':filter[filterMenu]===option.value}" :aria-pressed="filter[filterMenu]===option.value" @click="pickFilter(option.value)"><span>{{option.label}}</span><small v-if="option.count!==undefined">{{option.count}}</small><i v-if="filter[filterMenu]===option.value" class="ph-bold ph-check" aria-hidden="true"></i></button>
+          <button type="button" :class="{'apple-theme-selected':filter[filterMenu]===option.value}" :aria-pressed="filter[filterMenu]===option.value" @click="pickFilter(option.value)"><span>{{option.label}}</span><small v-if="option.count!==undefined">{{option.count}}</small><i v-if="filter[filterMenu]===option.value" class="icon-check" aria-hidden="true"></i></button>
         </template>
         <p v-if="filterMenu==='actor' && filterMenuQuery.trim() && filterOptions.length===1" class="intake-filter-empty" role="status">没有匹配的艺人</p>
       </div>
@@ -401,7 +401,7 @@
       <button v-for="g in groups" :key="g.id" @click="choose(g.id)" :class="{active:!filter.reminder && filter.stage===g.id}" :aria-pressed="!filter.reminder && filter.stage===g.id"><i :class="'ph '+g.icon" aria-hidden="true"></i><span>{{g.label}}</span><b>{{count(g.id)}}</b></button>
       <template v-if="visibleSubStages.length">
         <div class="intake-nav-divider"></div>
-        <button v-if="['all','pending'].includes(activeGroup) && !isConcreteStage" type="button" class="intake-subnav-toggle" @click="subnavOpen = !subnavOpen" :aria-expanded="showSubStages"><span>细分环节</span><b>{{visibleSubStages.length}} 项</b><i class="ph ph-caret-down" :class="{open: showSubStages}" aria-hidden="true"></i></button>
+        <button v-if="['all','pending'].includes(activeGroup) && !isConcreteStage" type="button" class="intake-subnav-toggle" @click="subnavOpen = !subnavOpen" :aria-expanded="showSubStages"><span>细分环节</span><b>{{visibleSubStages.length}} 项</b><i class="icon-chevron-down" :class="{open: showSubStages}" aria-hidden="true"></i></button>
         <template v-if="showSubStages">
           <button v-for="s in visibleSubStages" :key="s.id" class="intake-subnav" @click="choose(s.id)" :class="{active:filter.stage===s.id}" :aria-pressed="filter.stage===s.id"><span>{{s.label}}</span><b>{{data.counts[s.id]}}</b></button>
         </template>
@@ -417,27 +417,27 @@
         <span v-else class="intake-muted">{{activeSort.hint}}</span>
       </div>
       <div v-if="outcome" class="intake-feedback" role="status"><button @click="outcome=null" aria-label="关闭排队结果">×</button><p>{{outcome.error || outcome.message}}</p><span v-for="j in outcome.queued" :key="j.job_id">{{j.code}} · #{{j.job_id}} {{j.duplicate ? '已在队列' : '已排队'}}　</span><p v-for="s in outcome.skipped" :key="s.code">{{s.code}}：{{s.reason}}</p></div>
-      <div v-if="error" class="intake-empty" role="alert"><i class="ph ph-warning-circle"></i><p>{{error}}</p><button class="cn-control intake-button" @click="refresh">重新读取</button></div>
-      <div v-else-if="loading && !data.items.length" class="intake-empty" role="status"><i class="ph ph-spinner animate-spin"></i><p>正在汇总本地入库状态…</p></div>
-      <div v-else-if="!data.items.length" class="intake-empty"><i class="ph ph-check-circle"></i><h3>此范围没有作品</h3><p>可以切换分类、订阅范围或清除搜索。</p><button class="cn-control intake-button" @click="resetFilters">重置筛选</button></div>
+      <div v-if="error" class="intake-empty" role="alert"><i class="icon-circle-alert"></i><p>{{error}}</p><button class="cn-control intake-button" @click="refresh">重新读取</button></div>
+      <div v-else-if="loading && !data.items.length" class="intake-empty" role="status"><i class="icon-loader-circle animate-spin"></i><p>正在汇总本地入库状态…</p></div>
+      <div v-else-if="!data.items.length" class="intake-empty"><i class="icon-circle-check"></i><h3>此范围没有作品</h3><p>可以切换分类、订阅范围或清除搜索。</p><button class="cn-control intake-button" @click="resetFilters">重置筛选</button></div>
       <div v-else class="intake-rows">
         <article v-for="item in data.items" :key="item.code" class="intake-row" :class="{selected:selectedCode===item.code, stale:loading}">
           <input v-if="canSelect(item)" type="checkbox" :checked="selected.includes(item.code)" @change="toggle(item.code)" :disabled="loading" :aria-label="'选择 '+item.code">
           <button class="intake-row-main" @click="openDetail(item)" :aria-label="'查看 '+item.code+' 入库详情'" :aria-pressed="selectedCode===item.code">
-            <span class="intake-film-mark"><img v-if="item.cover_url && !failedCovers[item.cover_url]" :src="coverUrl(item.cover_url, 'avatar')" alt="" loading="lazy" @error="markCoverFailed(item.cover_url)"><i v-else class="ph ph-film-strip" aria-hidden="true"></i></span>
+            <span class="intake-film-mark"><img v-if="item.cover_url && !failedCovers[item.cover_url]" :src="coverUrl(item.cover_url, 'avatar')" alt="" loading="lazy" @error="markCoverFailed(item.cover_url)"><i v-else class="icon-film" aria-hidden="true"></i></span>
             <span class="intake-film"><span class="intake-film-line"><b>{{item.code}}</b><span>{{item.actor_name || '未关联艺人'}}</span></span><strong>{{item.title}}</strong><span class="intake-film-meta">发布 {{item.publish_time ? item.publish_time.slice(0,10) : '日期未知'}} <span v-if="item.attempt_count">· {{item.attempt_count}} 次提交记录</span></span></span>
             <span class="intake-row-state"><span class="intake-status" :class="item.group"><b></b>{{item.label}}</span><small v-if="item.active_job">#{{item.active_job.id}} {{stateLabel(item.active_job.status)}}</small><small v-else-if="item.supplement_pending_count">{{item.supplement_pending_count}} 条补充资源待审核</small><small v-else-if="item.supplement_publishable_count">{{item.supplement_publishable_count}} 个文件待发布</small><small v-else-if="item.shared_review_pending_count>0">共享资源待确认</small><small v-else-if="item.leftover_candidate_count">{{item.leftover_candidate_count}} 个候选待确认</small><small v-else-if="item.stage==='awaiting_file'">下载进度未核验</small><small v-else-if="item.in_emby && item.group==='attention'">Emby 已有 · 仍需处理</small></span>
-            <i class="ph ph-caret-right intake-row-arrow" aria-hidden="true"></i>
+            <i class="icon-chevron-right intake-row-arrow" aria-hidden="true"></i>
           </button>
           <button v-if="item.group_review_available" type="button" class="intake-button cn-control intake-group-entry" @click="act('group-review', item)">集中审核归属</button>
           <button v-else-if="rowQuickAction(item)" type="button" class="intake-button cn-control intake-row-cta" :disabled="busy" @click.stop="runRowAction(item)">{{rowQuickAction(item).label}}</button>
         </article>
       </div>
-      <footer class="intake-pagination"><span>第 {{data.page}} / {{pages}} 页 · 每页 {{data.limit}} 部</span><div><button class="cn-control intake-button" :disabled="loading || data.page<=1" @click="goPage(data.page-1)" aria-label="工作台上一页"><i class="ph ph-caret-left"></i></button><button class="cn-control intake-button" :disabled="loading || data.page>=pages" @click="goPage(data.page+1)" aria-label="工作台下一页"><i class="ph ph-caret-right"></i></button></div></footer>
+      <footer class="intake-pagination"><span>第 {{data.page}} / {{pages}} 页 · 每页 {{data.limit}} 部</span><div><button class="cn-control intake-button" :disabled="loading || data.page<=1" @click="goPage(data.page-1)" aria-label="工作台上一页"><i class="icon-chevron-left"></i></button><button class="cn-control intake-button" :disabled="loading || data.page>=pages" @click="goPage(data.page+1)" aria-label="工作台下一页"><i class="icon-chevron-right"></i></button></div></footer>
     </section>
     <div v-if="selectedCode && mobile && !overlayOpen" class="intake-backdrop" @click="closeDetail"></div>
     <aside v-if="selectedCode && !overlayOpen" ref="panel" class="apple-grouped-card cn-panel intake-detail" tabindex="-1" :role="mobile ? 'dialog' : 'region'" :aria-modal="mobile || undefined" aria-label="影片入库详情" @keydown="panelKey">
-      <header><div><h3>{{selectedCode}}</h3></div><button class="cn-control intake-button intake-icon-button" @click="closeDetail" aria-label="关闭入库详情"><i class="ph ph-x"></i></button></header>
+      <header><div><h3>{{selectedCode}}</h3></div><button class="cn-control intake-button intake-icon-button" @click="closeDetail" aria-label="关闭入库详情"><i class="icon-x"></i></button></header>
       <div v-if="detailLoading" class="intake-empty" role="status">正在读取详情…</div>
       <div v-else-if="detailError" class="intake-empty" role="alert"><p>{{detailError}}</p><button class="cn-control intake-button" @click="refresh">重试</button></div>
       <template v-else-if="v">
@@ -448,13 +448,13 @@
         <div class="intake-diagnosis" :class="v.group">
           <div class="intake-diagnosis-head">
             <span class="intake-status" :class="v.group">{{v.label}}</span>
-            <button v-if="['metadata_conflict','ngi_uncertain','transfer_uncertain','mdc_failed','manual_review'].includes(v.stage)" type="button" class="intake-help-inline" @click="action?.('help', { topic: 'conflicts' })"><i class="ph ph-question" aria-hidden="true"></i>如何处理？</button>
+            <button v-if="['metadata_conflict','ngi_uncertain','transfer_uncertain','mdc_failed','manual_review'].includes(v.stage)" type="button" class="intake-help-inline" @click="action?.('help', { topic: 'conflicts' })"><i class="icon-circle-help" aria-hidden="true"></i>如何处理？</button>
           </div>
           <p>{{v.reason}}</p><strong>下一步</strong><p>{{v.next_step}}</p>
         </div>
         <issue-inspector :video="v" :ngi-publication="detail.ngi_publication" :staging-probe="detail.staging_probe" :jobs="detail.jobs" :suppress-action="Boolean(primaryAction)" @action="act"></issue-inspector>
         <section v-if="detail.covered_by_candidates?.length && !v.in_emby && v.mdc_status!=='duplicate_covered'" class="intake-duplicate-card" aria-label="同磁链已收录提示">
-          <div class="intake-duplicate-head"><i class="ph ph-copy-simple" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
+          <div class="intake-duplicate-head"><i class="icon-copy" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
           <p>若本片与下方已入库作品为同一部片（一片双号），可直接标记为重复条目，清掉待办且后续同步不再重复推送，不删网盘文件。</p>
           <div class="intake-duplicate-actions">
             <button v-for="c in detail.covered_by_candidates" :key="c.code" type="button" class="cn-control intake-button" :disabled="busy" @click="act('mark-duplicate', { ...v, covered_by_code: c.code, covered_by_title: c.title })">
@@ -481,13 +481,13 @@
             <button class="cn-control intake-button" @click="act('library')">在片库浏览</button>
           </div>
         </div>
-        <details v-if="hasLegacyAttributionEntries" class="intake-maintenance intake-legacy-entries"><summary>旧版分项审核入口（兜底）<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div>
+        <details v-if="hasLegacyAttributionEntries" class="intake-maintenance intake-legacy-entries"><summary>旧版分项审核入口（兜底）<i class="icon-chevron-down" aria-hidden="true"></i></summary><div>
           <button v-if="v.stage==='review'" class="cn-control intake-button" @click="act('review')">预览并审核候选</button>
           <button v-if="v.shared_review_pending_count>0 || (v.leftover_candidate_count>0 && v.stage!=='review')" class="cn-control intake-button" @click="act('shared')">{{v.shared_review_pending_count>0 ? '审核共享资源' : '审核剩余候选（'+v.leftover_candidate_count+'）'}}</button>
           <button v-if="hasSupplementPublication && hasAttributionWork" class="cn-control intake-button" @click="act('publication')">{{v.publication_review_count ? '核查补充发布记录' : v.publication_pending_count || v.publication_awaiting_emby_count ? '查看补充发布进度' : '正式发布已审核内容'}}</button>
         </div><p>日常推荐直接使用上方「统一审核文件归属」；如遇特殊情况可由此打开旧版独立弹窗。</p></details>
         <p v-if="v.in_emby && v.group!=='done'" class="intake-muted intake-membership">Emby 已有本片；上方待办仍需继续处理。</p>
-        <details class="intake-maintenance intake-film-maintenance"><summary>校正与维护<i class="ph ph-caret-down" aria-hidden="true"></i></summary><div>
+        <details class="intake-maintenance intake-film-maintenance"><summary>校正与维护<i class="icon-chevron-down" aria-hidden="true"></i></summary><div>
           <button v-if="v.mdc_status==='duplicate_covered'" class="cn-control intake-button" @click="act('unmark-duplicate')">取消重复标记</button>
           <button v-if="v.stage==='review' && !v.in_emby" class="cn-control intake-button" @click="act('replace-resource')">更换资源</button>
           <button v-if="v.download_status!=='success' && v.has_magnet" class="cn-control intake-button" @click="act('magnet')">编辑资源链接</button>

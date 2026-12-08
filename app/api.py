@@ -649,6 +649,40 @@ def get_stats():
         ).fetchone()
         workbench_summary = _intake_summary(conn)
         workbench_summary['scope'] = 'subscription'
+        raw_setup_settings = {
+            row["key"]: (row["value"] or "").strip()
+            for row in conn.execute(
+                "SELECT key, value FROM system_settings WHERE key IN ("
+                "'base_url', 'cd2_server_url', 'cd2_dest_folder', 'cd2_auth_type', "
+                "'cd2_token', 'cd2_username', 'cd2_password', 'cd2_staging_folder', "
+                "'mdcng_enabled', 'emby_server_url', 'emby_api_key', 'notify_channel'"
+                ")"
+            ).fetchall()
+        }
+        cd2_auth_type = raw_setup_settings.get("cd2_auth_type") or "token"
+        cd2_has_auth = (
+            bool(raw_setup_settings.get("cd2_token"))
+            if cd2_auth_type == "token"
+            else bool(raw_setup_settings.get("cd2_username") and raw_setup_settings.get("cd2_password"))
+        )
+        setup_readiness = {
+            "source_configured": bool(raw_setup_settings.get("base_url")),
+            "cd2_configured": bool(
+                raw_setup_settings.get("cd2_server_url")
+                and raw_setup_settings.get("cd2_dest_folder")
+                and cd2_has_auth
+            ),
+            "staging_configured": bool(raw_setup_settings.get("cd2_staging_folder")),
+            "mdcng_enabled": raw_setup_settings.get("mdcng_enabled") == "true",
+            "emby_configured": bool(
+                raw_setup_settings.get("emby_server_url")
+                and raw_setup_settings.get("emby_api_key")
+            ),
+            "notify_configured": bool(
+                raw_setup_settings.get("notify_channel")
+                and raw_setup_settings.get("notify_channel") != "none"
+            ),
+        }
 
     return {
         "total_actors": total_actors,
@@ -664,6 +698,7 @@ def get_stats():
         "oldest_awaiting_file_at": oldest_awaiting_file_at,
         "subscription_pending_videos": subscription_pending["total"],
         "workbench_summary": workbench_summary,
+        "setup_readiness": setup_readiness,
         "subscription_pending_actor_count": subscription_pending_actor_count,
         "source_studios": source_studios,
         "library_studios": library_studios,

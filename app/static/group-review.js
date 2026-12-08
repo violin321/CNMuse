@@ -111,7 +111,7 @@
               <button v-if="work.cover_url && !failedCovers[work.cover_url]" type="button" class="gr-work-cover" @click="zoomCover = coverUrl(work.cover_url, 'original')" :aria-label="'放大查看 ' + work.code + ' 封面'" title="点击放大封面">
                 <img :src="coverUrl(work.cover_url, 'avatar')" alt="" loading="lazy" @error="markCoverFailed(work.cover_url)">
               </button>
-              <span v-else class="gr-work-cover-empty" aria-hidden="true"><i class="ph ph-film-strip"></i></span>
+              <span v-else class="gr-work-cover-empty" aria-hidden="true"><i class="icon-film"></i></span>
               <div class="gr-work-info">
                 <div class="gr-work-top">
                   <b class="gr-work-code">{{work.code}}</b>
@@ -141,7 +141,7 @@
                 </div>
               </div>
               <button type="button" class="cn-control intake-button gr-preview-btn" @click="preview=preview===key(row)?'':key(row)">
-                <i :class="preview===key(row) ? 'ph ph-eye-slash' : 'ph ph-play-circle'" aria-hidden="true"></i>
+                <i :class="preview===key(row) ? 'icon-eye-off' : 'icon-circle-play'" aria-hidden="true"></i>
                 <span>{{preview===key(row)?'收起预览':'预览'}}</span>
               </button>
             </div>

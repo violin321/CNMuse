@@ -707,7 +707,7 @@
         <button v-if="coverSrc && !coverFailed" type="button" class="attribution-cover-btn" @click="coverExpanded = true" aria-label="放大查看影片封面" title="点击放大封面">
           <img :src="coverSrc" alt="" @error="coverFailed = true" loading="lazy">
         </button>
-        <span v-else class="attribution-cover-placeholder" aria-hidden="true"><i class="ph ph-film-strip"></i></span>
+        <span v-else class="attribution-cover-placeholder" aria-hidden="true"><i class="icon-film"></i></span>
         <div class="min-w-0">
           <div class="attribution-title-line">
             <h2 id="attribution-dialog-title">文件归属审核</h2>
@@ -726,11 +726,11 @@
       </div>
       <div class="attribution-header-actions">
         <template v-if="queueList.length > 1">
-          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !prevCode" aria-label="上一部待审核影片" title="上一部" @click="goCode(prevCode)"><i class="ph ph-caret-left" aria-hidden="true"></i></button>
-          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !nextCode" aria-label="下一部待审核影片" title="下一部" @click="goCode(nextCode)"><i class="ph ph-caret-right" aria-hidden="true"></i></button>
+          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !prevCode" aria-label="上一部待审核影片" title="上一部" @click="goCode(prevCode)"><i class="icon-chevron-left" aria-hidden="true"></i></button>
+          <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving || !nextCode" aria-label="下一部待审核影片" title="下一部" @click="goCode(nextCode)"><i class="icon-chevron-right" aria-hidden="true"></i></button>
         </template>
         <button type="button" class="cn-control intake-button" :disabled="loading || saving" @click="load({ preserveTab: true })">刷新状态</button>
-        <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving" aria-label="关闭文件归属审核" @click="close"><i class="ph ph-x" aria-hidden="true"></i></button>
+        <button type="button" class="cn-control intake-button intake-icon-button" :disabled="saving" aria-label="关闭文件归属审核" @click="close"><i class="icon-x" aria-hidden="true"></i></button>
       </div>
     </header>
     <div v-if="(coverExpanded && coverFullSrc) || lightboxUrl" class="attribution-cover-lightbox" role="dialog" aria-label="影片封面大图" @click="coverExpanded = false; lightboxUrl = ''">
@@ -809,7 +809,7 @@
           同名同磁链影片已入库：{{ sharedSection.same_title_in_library.join('、') }}，请先核对是否重复建档。
         </p>
         <section v-if="sharedSection.covered_by_candidates?.length && !workspace?.video?.in_emby && workspace?.video?.mdc_status !== 'duplicate_covered'" class="intake-duplicate-card" aria-label="同磁链已收录提示">
-          <div class="intake-duplicate-head"><i class="ph ph-copy-simple" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
+          <div class="intake-duplicate-head"><i class="icon-copy" aria-hidden="true"></i><strong>同磁链作品已收录</strong></div>
           <p>若本片与下方已入库作品为同一部片（一片双号），可直接标记为重复条目，清掉待办且后续同步不再自动推送，不删网盘文件。</p>
           <div class="intake-duplicate-actions">
             <button v-for="c in sharedSection.covered_by_candidates" :key="c.code" type="button" class="cn-control intake-button" :disabled="saving" @click="markDuplicateCovered(c)">
@@ -897,7 +897,7 @@
                 <button v-if="work.cover_url && !failedWorkCovers[work.cover_url]" type="button" class="gr-work-cover" @click="lightboxUrl = coverProxyUrl(work.cover_url, 'original')" :aria-label="'放大查看 ' + work.code + ' 封面'" title="点击放大封面">
                   <img :src="coverProxyUrl(work.cover_url, 'avatar')" alt="" loading="lazy" @error="markWorkCoverFailed(work.cover_url)">
                 </button>
-                <span v-else class="gr-work-cover-empty" aria-hidden="true"><i class="ph ph-film-strip"></i></span>
+                <span v-else class="gr-work-cover-empty" aria-hidden="true"><i class="icon-film"></i></span>
                 <div class="gr-work-info">
                   <div class="gr-work-top">
                     <b class="gr-work-code">{{ work.code }}</b>
@@ -924,7 +924,7 @@
                   </div>
                 </div>
                 <button type="button" class="cn-control intake-button gr-preview-btn" @click="togglePreview(candidateKey(row), row.preview_url)">
-                  <i :class="previewKey === candidateKey(row) ? 'ph ph-eye-slash' : 'ph ph-play-circle'" aria-hidden="true"></i>
+                  <i :class="previewKey === candidateKey(row) ? 'icon-eye-off' : 'icon-circle-play'" aria-hidden="true"></i>
                   <span>{{ previewKey === candidateKey(row) ? '收起预览' : '预览' }}</span>
                 </button>
               </div>

@@ -66,15 +66,15 @@ SORT_ORDERS = {
 # Unlike the primary stage, reminders are independent: one film may need both
 # a resource decision and a publication check. Only fixed predicates reach SQL.
 REMINDERS = (
-    ('resources', '资源待确认', '多视频、多链接与剩余候选', 'ph-stack',
+    ('resources', '资源待确认', '多视频、多链接与剩余候选', 'icon-layers',
      "stage!='folded' AND (mdc_status='collection_review' OR source_review_pending_count>0 OR leftover_candidate_count>0 OR shared_review_pending_count>0)"),
-    ('supplement_review', '补充资源待审核', '核对补充文件的内容与归属', 'ph-files',
+    ('supplement_review', '补充资源待审核', '核对补充文件的内容与归属', 'icon-files',
      'supplement_pending_count>0 OR supplement_stale_review_count>0'),
-    ('supplement_publish', '待正式发布', '已审核内容尚未整合入库', 'ph-upload-simple',
+    ('supplement_publish', '待正式发布', '已审核内容尚未整合入库', 'icon-upload',
      'supplement_publishable_count>0'),
-    ('source_change', '来源待核对', '核对主资源与源页记录', 'ph-git-branch',
+    ('source_change', '来源待核对', '核对主资源与源页记录', 'icon-git-branch',
      'source_change_pending_count>0'),
-    ('issues', '异常需处理', '失败、身份冲突或发布待核查', 'ph-warning-circle',
+    ('issues', '异常需处理', '失败、身份冲突或发布待核查', 'icon-circle-alert',
      "stage IN ('metadata_conflict','mdc_failed','manual_review','transfer_failed','job_failed','publication_review','transfer_uncertain','ngi_uncertain') OR publication_review_count>0 OR failed_job_count>0 OR mdc_status='failed' OR ngi_state IN ('uncertain','blocked') OR (unconfirmed_transfer_count>0 AND active_transfer_job_count=0) OR (download_status='failed' AND in_emby=0 AND COALESCE(mdc_status,'')!='duplicate_covered')"),
 )
 REMINDER_FILTERS = {row[0]: '(' + row[4] + ')' for row in REMINDERS}

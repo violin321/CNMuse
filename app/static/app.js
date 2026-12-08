@@ -309,11 +309,11 @@
         ];
         
         const tabs = [
-          { id: 'actors', name: '艺人名录', icon: 'ph ph-users-three', activeIcon: 'ph-bold ph-users-three' },
-          { id: 'videos', name: '影视片库', icon: 'ph ph-film-strip', activeIcon: 'ph-bold ph-film-strip' },
-          { id: 'tasks', name: '入库工作台', icon: 'ph ph-download-simple', activeIcon: 'ph-bold ph-cloud-arrow-down' },
-          { id: 'settings', name: '系统配置', icon: 'ph ph-gear', activeIcon: 'ph-bold ph-gear' },
-          { id: 'logs', name: '活动日志', icon: 'ph ph-terminal-window', activeIcon: 'ph-bold ph-terminal-window' }
+          { id: 'actors', name: '艺人名录', icon: 'icon-users', activeIcon: 'icon-users' },
+          { id: 'videos', name: '影视片库', icon: 'icon-film', activeIcon: 'icon-film' },
+          { id: 'tasks', name: '入库工作台', icon: 'icon-download', activeIcon: 'icon-cloud-download' },
+          { id: 'settings', name: '系统配置', icon: 'icon-settings', activeIcon: 'icon-settings' },
+          { id: 'logs', name: '活动日志', icon: 'icon-terminal', activeIcon: 'icon-terminal' }
         ];
 
         const activeTabInfo = computed(() => {
@@ -391,12 +391,12 @@
         const actorTotal = ref(0);
         const actorFacets = ref({ all: 0, active: 0, featured: 0, long_tail: 0, new: 0, empty: 0 });
         const actorSegments = [
-          { id: 'active', label: '有作品', icon: 'ph ph-film-strip' },
-          { id: 'featured', label: '高频', icon: 'ph ph-fire' },
-          { id: 'long_tail', label: '长尾', icon: 'ph ph-sparkle' },
-          { id: 'new', label: '近 7 天新增', icon: 'ph ph-clock-countdown' },
-          { id: 'empty', label: '暂无作品', icon: 'ph ph-folder-dashed' },
-          { id: 'all', label: '全部', icon: 'ph ph-stack' }
+          { id: 'active', label: '有作品', icon: 'icon-film' },
+          { id: 'featured', label: '高频', icon: 'icon-flame' },
+          { id: 'long_tail', label: '长尾', icon: 'icon-sparkles' },
+          { id: 'new', label: '近 7 天新增', icon: 'icon-timer' },
+          { id: 'empty', label: '暂无作品', icon: 'icon-folder-open' },
+          { id: 'all', label: '全部', icon: 'icon-layers' }
         ];
         const actorFilter = reactive({ q: '', subscribed_only: false, segment: 'active', page: 1, limit: 30 });
 
@@ -604,6 +604,10 @@
           mdcSuggestedWatchDir,
           mdcSuggestedKeyword,
           collectionFolderPreview,
+          cd2DestFolderPreview,
+          cd2StagingFolderPreview,
+          cd2StagingWarnings,
+          isLoopbackUrl,
           partSuffixPreview,
           fetchMcpInfo,
           fetchSettings,
@@ -630,6 +634,161 @@
             fetchVideos(videoFilter.page);
           },
         });
+
+        const SETUP_GUIDE_STORAGE_KEY = 'cnmuse_setup_guide_dismissed';
+        const readSetupGuideDismissed = () => {
+          try {
+            return typeof localStorage !== 'undefined' && localStorage.getItem(SETUP_GUIDE_STORAGE_KEY) === '1';
+          } catch (_) {
+            return false;
+          }
+        };
+        const setupGuideDismissed = ref(readSetupGuideDismissed());
+        const setupGuideOptionalOpen = ref(false);
+        const highlightedSettingSection = ref('');
+        let highlightSectionTimer = null;
+
+        const dismissSetupGuide = () => {
+          setupGuideDismissed.value = true;
+          try {
+            if (typeof localStorage !== 'undefined') localStorage.setItem(SETUP_GUIDE_STORAGE_KEY, '1');
+          } catch (_) {}
+        };
+
+        const reopenSetupGuide = () => {
+          setupGuideDismissed.value = false;
+          try {
+            if (typeof localStorage !== 'undefined') localStorage.removeItem(SETUP_GUIDE_STORAGE_KEY);
+          } catch (_) {}
+          currentTab.value = 'actors';
+          actorProfile.id = null;
+        };
+
+        const jumpToSettingSection = async (sectionId) => {
+          currentTab.value = 'settings';
+          if (!settingsLoaded.value) {
+            await ensureRead('settings', fetchSettings, Infinity);
+          }
+          await nextTick();
+          if (typeof document === 'undefined') return;
+          const el = document.getElementById(sectionId);
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          highlightedSettingSection.value = '';
+          clearTimeout(highlightSectionTimer);
+          await nextTick();
+          highlightedSettingSection.value = sectionId;
+          highlightSectionTimer = setTimeout(() => {
+            if (highlightedSettingSection.value === sectionId) highlightedSettingSection.value = '';
+          }, 2000);
+        };
+
+        const setupChecklist = computed(() => {
+          const r = stats.value?.setup_readiness || {};
+          const s = settingsLoaded.value ? (settings.value || {}) : null;
+          const totalActors = Number(stats.value?.total_actors || 0);
+          const subscribedActors = Number(stats.value?.subscribed_actors || 0);
+
+          const sourceConfigured = s ? Boolean((s.base_url || '').trim()) : Boolean(r.source_configured);
+          const sourceDone = sourceConfigured && (Boolean(networkTest.result?.success) || totalActors > 0);
+          const actorSynced = totalActors > 0;
+          const actorDone = actorSynced && subscribedActors > 0;
+          const cd2AuthOk = s
+            ? ((s.cd2_auth_type || 'token') === 'token'
+                ? Boolean((s.cd2_token || '').trim() || s.cd2_token_configured)
+                : Boolean((s.cd2_username || '').trim() && ((s.cd2_password || '').trim() || s.cd2_password_configured)))
+            : Boolean(r.cd2_configured);
+          const cd2Done = s
+            ? Boolean((s.cd2_server_url || '').trim() && (s.cd2_dest_folder || '').trim() && cd2AuthOk)
+            : Boolean(r.cd2_configured);
+
+          const stagingDone = s ? Boolean((s.cd2_staging_folder || '').trim()) : Boolean(r.staging_configured);
+          const mdcngDone = s ? s.mdcng_enabled === 'true' : Boolean(r.mdcng_enabled);
+          const embyDone = s
+            ? Boolean((s.emby_server_url || '').trim() && ((s.emby_api_key || '').trim() || s.emby_api_key_configured))
+            : Boolean(r.emby_configured);
+          const notifyDone = s
+            ? Boolean((s.notify_channel || '').trim() && s.notify_channel !== 'none')
+            : Boolean(r.notify_configured);
+
+          const required = [
+            {
+              key: 'source',
+              title: '1. 确认来源站点连通',
+              desc: sourceDone
+                ? '来源站点已可用'
+                : (sourceConfigured ? '站点地址已填写，建议测试网络连通性（如需代理可一并配置）' : '填写当前可用的 Madouqu 来源地址并测试连通'),
+              done: sourceDone,
+              actionLabel: sourceDone ? '查看配置' : '去配置站点',
+              sectionId: 'settings-source'
+            },
+            {
+              key: 'actors',
+              title: '2. 同步艺人名录并关注 1 位艺人',
+              desc: actorDone
+                ? `已收录 ${totalActors} 位艺人，已关注 ${subscribedActors} 位`
+                : (actorSynced ? `已同步 ${totalActors} 位艺人，点击任意艺人卡片右上角星标即可关注` : '从来源站拉取艺人标签，之后即可按订阅起始日期自动追踪新作'),
+              done: actorDone,
+              actionLabel: actorSynced ? '浏览艺人' : '立即同步名录',
+              actionType: actorSynced ? 'scroll-actors' : 'sync-actors'
+            },
+            {
+              key: 'cd2',
+              title: '3. 配置 CloudDrive2 离线转存',
+              desc: cd2Done
+                ? 'CD2 地址、路径模板与凭据已配置，建议先用单部作品试转存'
+                : '填写 CD2 内网地址、目标网盘路径模板与 Token / 账号，并点击测试连接',
+              done: cd2Done,
+              actionLabel: cd2Done ? '查看 CD2' : '去配置 CD2',
+              sectionId: 'settings-cd2'
+            }
+          ];
+
+          const optional = [
+            { key: 'staging', title: 'CD2 暂存区（推荐）', desc: '先下载到监控目录外，确认主视频再发布', done: stagingDone, sectionId: 'settings-cd2' },
+            { key: 'mdcng', title: 'MDC-NG 刮削协同', desc: '配置监控目录与 NFO 归属保护', done: mdcngDone, sectionId: 'settings-mdcng' },
+            { key: 'emby', title: 'Emby 入库核验', desc: '区分“已提交转存”与“真实入库”', done: embyDone, sectionId: 'settings-emby' },
+            { key: 'notify', title: '消息通知推送', desc: '新片收录与入库状态实时通知', done: notifyDone, sectionId: 'settings-notify' }
+          ];
+
+          const completedRequired = required.filter(item => item.done).length;
+          const allRequiredDone = completedRequired === required.length;
+          const statsReady = stats.value && typeof stats.value.total_actors !== 'undefined';
+          const visible = statsReady && !setupGuideDismissed.value && (!allRequiredDone || setupGuideOptionalOpen.value);
+
+          return {
+            required,
+            optional,
+            completedRequired,
+            totalRequired: required.length,
+            allRequiredDone,
+            visible
+          };
+        });
+
+        const resetActorFilters = () => {
+          actorFilter.q = '';
+          actorFilter.subscribed_only = false;
+          actorFilter.segment = 'all';
+          fetchActors(1);
+        };
+
+        const runSetupStepAction = (step) => {
+          if (!step) return;
+          if (step.sectionId) {
+            jumpToSettingSection(step.sectionId);
+          } else if (step.actionType === 'sync-actors') {
+            triggerRefreshActors();
+          } else if (step.actionType === 'scroll-actors') {
+            if (typeof document !== 'undefined') {
+              const el = document.getElementById('actor-directory-list');
+              if (el && typeof el.scrollIntoView === 'function') {
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }
+          }
+        };
 
         // Browser links may use a public reverse-proxy URL while backend automation
         // keeps talking to the private/LAN service address.
@@ -932,55 +1091,55 @@
             awaiting_transfer: {
               label: '订阅待转存',
               title: '订阅范围内作品尚未提交到 CloudDrive2',
-              icon: 'ph-cloud-arrow-down',
+              icon: 'icon-cloud-download',
               className: 'bg-amber-500/95 text-black'
             },
             transfer_failed: {
               label: '订阅转存失败',
               title: '订阅范围内作品转存失败，需要重试或人工核查',
-              icon: 'ph-warning',
+              icon: 'icon-triangle-alert',
               className: 'bg-rose-600/95 text-white'
             },
             awaiting_file: {
               label: '订阅待落盘',
               title: 'CD2 已接受任务，但主视频尚未确认落盘',
-              icon: 'ph-hourglass-medium',
+              icon: 'icon-hourglass',
               className: 'bg-amber-500/95 text-black'
             },
             awaiting_mdc: {
               label: '订阅待刮削',
               title: '主视频已落盘，等待 MDC-NG 完成刮削',
-              icon: 'ph-radar',
+              icon: 'icon-radar',
               className: 'bg-sky-600/95 text-white'
             },
             awaiting_metadata: {
               label: '待核验元数据',
               title: 'MDC-NG 已回调成功，但尚未确认 NFO 属于当前番号',
-              icon: 'ph-shield-warning',
+              icon: 'icon-shield-alert',
               className: 'bg-orange-500/95 text-black'
             },
             metadata_conflict: {
               label: '元数据冲突',
               title: '已拦截疑似错配元数据，需要人工核查',
-              icon: 'ph-shield-warning',
+              icon: 'icon-shield-alert',
               className: 'bg-rose-600/95 text-white'
             },
             mdc_failed: {
               label: '订阅刮削失败',
               title: 'MDC-NG 刮削失败，需要兜底或人工核查',
-              icon: 'ph-warning',
+              icon: 'icon-triangle-alert',
               className: 'bg-rose-600/95 text-white'
             },
             awaiting_emby: {
               label: '订阅待入库',
               title: '作品已整理完成，但 Emby 尚未确认入库',
-              icon: 'ph-film-strip',
+              icon: 'icon-film',
               className: 'bg-purple-600/95 text-white'
             },
             review: {
               label: '订阅待核验',
               title: '订阅范围内作品尚未入库，当前状态需要人工核验',
-              icon: 'ph-magnifying-glass',
+              icon: 'icon-search',
               className: 'bg-orange-500/95 text-black'
             }
           };
@@ -1028,14 +1187,14 @@
         );
 
         const mdcStatusMeta = (status) => ({
-          pending: { label: '核查 CD2', icon: 'ph-hourglass-medium', className: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25', title: 'CD2 已接受任务，点击核查主视频是否已经落盘' },
-          ready_for_mdc: { label: '等待 MDC', icon: 'ph-radar', className: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/25 hover:bg-sky-500/25', title: '主视频已落盘，等待 MDC-NG 刮削' },
-          verification_pending: { label: '待核验元数据', icon: 'ph-shield-warning', className: 'bg-orange-500/15 text-orange-600 dark:text-orange-300 border-orange-500/30 hover:bg-orange-500/25', title: 'MDC-NG 已回调成功，但尚未确认 NFO 属于当前番号' },
-          metadata_conflict: { label: '元数据冲突', icon: 'ph-shield-warning', className: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/25', title: '已拦截疑似错配元数据，需要人工核查' },
-          failed: { label: '刮削失败', icon: 'ph-warning', className: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/25', title: 'MDC-NG 已报告刮削失败，等待兜底或人工核查' },
-          success: { label: 'CD2 已接受', icon: 'ph-check-circle', className: 'bg-emerald-600/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-600/25', title: 'CD2 已接受任务，点击前往 CloudDrive2 核查文件' },
-          fallback_cleaned: { label: '已清理·待刮削', icon: 'ph-shield-check', className: 'bg-teal-500/15 text-teal-600 dark:text-teal-300 border-teal-500/30 hover:bg-teal-500/25', title: '仅完成回退清理，不代表 MDC 刮削成功或 Emby 入库' }
-        })[status] || { label: 'CD2 已接受', icon: 'ph-check-circle', className: 'bg-emerald-600/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-600/25', title: 'CD2 已接受任务，点击前往 CloudDrive2 核查文件' };
+          pending: { label: '核查 CD2', icon: 'icon-hourglass', className: 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25', title: 'CD2 已接受任务，点击核查主视频是否已经落盘' },
+          ready_for_mdc: { label: '等待 MDC', icon: 'icon-radar', className: 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/25 hover:bg-sky-500/25', title: '主视频已落盘，等待 MDC-NG 刮削' },
+          verification_pending: { label: '待核验元数据', icon: 'icon-shield-alert', className: 'bg-orange-500/15 text-orange-600 dark:text-orange-300 border-orange-500/30 hover:bg-orange-500/25', title: 'MDC-NG 已回调成功，但尚未确认 NFO 属于当前番号' },
+          metadata_conflict: { label: '元数据冲突', icon: 'icon-shield-alert', className: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/25', title: '已拦截疑似错配元数据，需要人工核查' },
+          failed: { label: '刮削失败', icon: 'icon-triangle-alert', className: 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border-rose-500/30 hover:bg-rose-500/25', title: 'MDC-NG 已报告刮削失败，等待兜底或人工核查' },
+          success: { label: 'CD2 已接受', icon: 'icon-circle-check', className: 'bg-emerald-600/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-600/25', title: 'CD2 已接受任务，点击前往 CloudDrive2 核查文件' },
+          fallback_cleaned: { label: '已清理·待刮削', icon: 'icon-shield-check', className: 'bg-teal-500/15 text-teal-600 dark:text-teal-300 border-teal-500/30 hover:bg-teal-500/25', title: '仅完成回退清理，不代表 MDC 刮削成功或 Emby 入库' }
+        })[status] || { label: 'CD2 已接受', icon: 'icon-circle-check', className: 'bg-emerald-600/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/25 hover:bg-emerald-600/25', title: 'CD2 已接受任务，点击前往 CloudDrive2 核查文件' };
 
         const openMdcShortCodeReview = (video) => {
           if (!video) return;
@@ -1272,13 +1431,13 @@
         });
 
         const videoStatusOptions = [
-          { value: 'pending', label: '待转存', desc: '尚未提交或需要重新进入转存流程', icon: 'ph-cloud-arrow-down', tone: 'amber' },
-          { value: 'transfer_failed', label: '转存失败', desc: 'CD2 提交或离线下载失败，等待人工处理', icon: 'ph-warning', tone: 'rose' },
-          { value: 'awaiting_file', label: '待落盘', desc: 'CD2 已接受任务，等待主视频实际出现', icon: 'ph-hourglass-medium', tone: 'amber' },
-          { value: 'awaiting_mdc', label: '待刮削', desc: '主视频已发布，等待 MDC-NG 处理', icon: 'ph-radar', tone: 'sky' },
-          { value: 'mdc_failed', label: '刮削失败', desc: '影片已落盘，但 MDC-NG 处理失败', icon: 'ph-warning-circle', tone: 'rose' },
-          { value: 'awaiting_emby', label: '待入库', desc: '刮削完成，等待 Emby 媒体库确认', icon: 'ph-film-strip', tone: 'purple' },
-          { value: 'in_emby', label: '已入库', desc: '已人工确认在 Emby 中可见', icon: 'ph-check-circle', tone: 'emerald' }
+          { value: 'pending', label: '待转存', desc: '尚未提交或需要重新进入转存流程', icon: 'icon-cloud-download', tone: 'amber' },
+          { value: 'transfer_failed', label: '转存失败', desc: 'CD2 提交或离线下载失败，等待人工处理', icon: 'icon-triangle-alert', tone: 'rose' },
+          { value: 'awaiting_file', label: '待落盘', desc: 'CD2 已接受任务，等待主视频实际出现', icon: 'icon-hourglass', tone: 'amber' },
+          { value: 'awaiting_mdc', label: '待刮削', desc: '主视频已发布，等待 MDC-NG 处理', icon: 'icon-radar', tone: 'sky' },
+          { value: 'mdc_failed', label: '刮削失败', desc: '影片已落盘，但 MDC-NG 处理失败', icon: 'icon-circle-alert', tone: 'rose' },
+          { value: 'awaiting_emby', label: '待入库', desc: '刮削完成，等待 Emby 媒体库确认', icon: 'icon-film', tone: 'purple' },
+          { value: 'in_emby', label: '已入库', desc: '已人工确认在 Emby 中可见', icon: 'icon-circle-check', tone: 'emerald' }
         ];
         const {
           trapResourceDialogFocus,
@@ -2875,6 +3034,19 @@
           mdcSuggestedWatchDir,
           mdcSuggestedKeyword,
           collectionFolderPreview,
+          cd2DestFolderPreview,
+          cd2StagingFolderPreview,
+          cd2StagingWarnings,
+          isLoopbackUrl,
+          setupGuideDismissed,
+          setupGuideOptionalOpen,
+          highlightedSettingSection,
+          setupChecklist,
+          dismissSetupGuide,
+          reopenSetupGuide,
+          jumpToSettingSection,
+          runSetupStepAction,
+          resetActorFilters,
           partSuffixPreview,
           testMDC,
           testEmby,

@@ -25,8 +25,7 @@ class UIRegressionTests(unittest.TestCase):
             "/static/theme-init.js", "/static/session-fetch.js", "/static/vue.global.prod.js",
             "/static/app.css", "/static/custom.css", "/static/app.js",
             "/static/workbench.js", "/static/workbench.css",
-            "/static/phosphor/regular/style.css", "/static/phosphor/fill/style.css",
-            "/static/phosphor/bold/style.css",
+            "/static/lucide/lucide.css",
         )
         for asset_path in asset_paths:
             self.assertIn(f'{asset_path}?v={{{{ASSET_VERSION}}}}', self.index)

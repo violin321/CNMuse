@@ -123,6 +123,61 @@
         .replaceAll('{title}', '示例合集');
     });
 
+    const cd2DestFolderPreview = computed(() => {
+      const template = (settings.value?.cd2_dest_folder || '').trim();
+      if (!template) return '';
+      return template
+        .replaceAll('{actor}', '示例艺人')
+        .replaceAll('{code}', 'MD-0001')
+        .replaceAll('{title}', '示例作品');
+    });
+
+    const cd2StagingFolderPreview = computed(() => {
+      const template = (settings.value?.cd2_staging_folder || '').trim();
+      if (!template) return '';
+      return template
+        .replaceAll('{actor}', '示例艺人')
+        .replaceAll('{code}', 'MD-0001')
+        .replaceAll('{title}', '示例作品');
+    });
+
+    const normalizeTemplateRoot = (tpl) => {
+      const raw = (tpl || '').trim().replace(/\\/g, '/');
+      if (!raw) return '';
+      const beforeVar = raw.split('{')[0].replace(/\/+$/, '');
+      return beforeVar || '/';
+    };
+
+    const cd2StagingWarnings = computed(() => {
+      const staging = (settings.value?.cd2_staging_folder || '').trim();
+      if (!staging) return [];
+      const warnings = [];
+      if (!staging.includes('{code}')) {
+        warnings.push('暂存路径模板须包含 {code}，否则多部作品容易混在同一目录下。');
+      }
+      const dest = (settings.value?.cd2_dest_folder || '').trim();
+      if (dest) {
+        const sRoot = normalizeTemplateRoot(staging).toLowerCase();
+        const dRoot = normalizeTemplateRoot(dest).toLowerCase();
+        if (sRoot && dRoot && (sRoot === dRoot || sRoot.startsWith(dRoot + '/') || dRoot.startsWith(sRoot + '/'))) {
+          warnings.push('暂存路径与目标路径存在重叠或包含关系，可能导致 MDC-NG 提前刮削未完成的文件；请放到监控目录之外的同盘目录。');
+        }
+      }
+      return warnings;
+    });
+
+    const isLoopbackUrl = (raw) => {
+      const val = (raw || '').trim();
+      if (!val) return false;
+      try {
+        const parsed = new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(val) ? val : 'http://' + val);
+        const host = (parsed.hostname || '').toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+      } catch (_) {
+        return /(^|\/\/)(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(val);
+      }
+    };
+
     const partSuffixPreview = computed(() => {
       const template = (settings.value?.mdcng_part_suffix_template || '-cd{part}').trim();
       return template.replaceAll('{part}', '1').replaceAll('{part_letter}', 'A');
@@ -445,6 +500,10 @@
       mdcSuggestedWatchDir,
       mdcSuggestedKeyword,
       collectionFolderPreview,
+      cd2DestFolderPreview,
+      cd2StagingFolderPreview,
+      cd2StagingWarnings,
+      isLoopbackUrl,
       partSuffixPreview,
       fetchMcpInfo,
       fetchSettings,
