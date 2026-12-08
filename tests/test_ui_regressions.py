@@ -32,6 +32,13 @@ class UIRegressionTests(unittest.TestCase):
         self.assertNotIn("app.js?v=1.4.10", self.index)
         self.assertNotIn("20260919-toast-contrast", self.index)
 
+    def test_index_template_tags_balanced_and_nexttick_imported(self):
+        import re
+        opens = len(re.findall(r"<template\b", self.index))
+        closes = len(re.findall(r"</template>", self.index))
+        self.assertEqual(opens, closes, f"Unbalanced <template> tags: {opens} vs {closes}")
+        self.assertIn("nextTick", self.app_js.splitlines()[0])
+
     def test_same_version_rebuild_invalidates_asset_cache(self):
         from unittest.mock import patch
         from app import api

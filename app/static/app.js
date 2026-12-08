@@ -1,4 +1,4 @@
-    const { createApp, ref, reactive, onMounted, onBeforeUnmount, computed, watch } = Vue;
+    const { createApp, ref, reactive, onMounted, onBeforeUnmount, computed, watch, nextTick } = Vue;
     const _cnmuseModules = (typeof globalThis !== 'undefined' ? globalThis : window).CNMuseModules || {};
     const {
       themeList,

@@ -1782,6 +1782,17 @@
                 <span>立即扫描关注艺人</span>
               </button>
             </div>
+          </template>
+          <template v-else>
+            <p class="text-sm font-semibold text-slate-800 dark:text-slate-100">没有找到匹配影片</p>
+            <p class="mt-1 text-xs apple-subtext">换个片名、番号或艺人关键词，或重置筛选条件</p>
+            <button type="button" @click="resetFilters"
+              class="mt-4 h-8 px-3.5 rounded-full apple-interactive-btn text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 active:scale-95 transition">
+              <i class="icon-rotate-ccw" aria-hidden="true"></i>
+              <span>重置全部筛选</span>
+            </button>
+          </template>
+        </div>
 
         <!-- Pagination -->
         <div v-if="videoTotal > 0" class="apple-grouped-card p-3 rounded-2xl flex items-center justify-between text-xs">
